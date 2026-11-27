@@ -16,6 +16,7 @@
  * and later a headless server, build their own, so nothing here is shared by accident.
  */
 import { createElement } from '../domain/elementFactory'
+import { parseProject } from '../domain/projectJson'
 import { findElement } from '../domain/projectOperations'
 import { fail, ok, type Result } from '../domain/result'
 import type { ElementType } from '../domain/types'
@@ -37,6 +38,12 @@ export interface EditorCommands {
   /** Deletes an element. If it was selected, the selection is cleared too. */
   deleteElement: (id: string) => Result<void>
   deleteSelectedElement: () => Result<void>
+  /**
+   * Replaces the whole project with one that came from outside (a saved record, a file). The input
+   * is validated by `parseProject` first, and a failure changes nothing. If the selected element
+   * is not in the new project, the selection is cleared so it never points at a missing element.
+   */
+  loadProject: (input: unknown) => Result<void>
 }
 
 export function createEditorCommands(stores: EditorStores): EditorCommands {
@@ -78,5 +85,18 @@ export function createEditorCommands(stores: EditorStores): EditorCommands {
     return deleteElement(selectedElementId)
   }
 
-  return { addElement, updateElement, selectElement, deleteElement, deleteSelectedElement }
+  const loadProject = (input: unknown): Result<void> => {
+    const parsed = parseProject(input)
+    if (!parsed.ok) return parsed
+
+    projectStore.getState().replaceProject(parsed.value)
+
+    const { selectedElementId, setSelectedElementId } = editorStore.getState()
+    if (selectedElementId !== null && !findElement(parsed.value, selectedElementId)) {
+      setSelectedElementId(null)
+    }
+    return ok(undefined)
+  }
+
+  return { addElement, updateElement, selectElement, deleteElement, deleteSelectedElement, loadProject }
 }

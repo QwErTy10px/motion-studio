@@ -101,6 +101,68 @@ describe('deleteSelectedElement', () => {
   })
 })
 
+describe('loadProject', () => {
+  // A project as it would arrive from a saved record: plain data, built by a second session.
+  const savedProjectWith = (types: ElementType[]) => {
+    const other = createEditorSession({ initialProject: createEmptyProject({ id: 'saved-project' }) })
+    const ids = types.map((type) => unwrap(other.commands.addElement(type)))
+    return { data: JSON.parse(JSON.stringify(other.stores.project.getState().project)) as unknown, ids }
+  }
+
+  it('replaces the project with valid data', () => {
+    const { data, ids } = savedProjectWith(['rectangle', 'text'])
+    unwrap(session.commands.loadProject(data))
+    expect(project().id).toBe('saved-project')
+    expect(project().elements.map((e) => e.id)).toEqual(ids)
+  })
+
+  it('rejects invalid data and changes neither the project nor the selection', () => {
+    const id = unwrap(addElement('circle'))
+    const before = project()
+    const { data } = savedProjectWith(['rectangle'])
+    const original = data as { elements: object[] }
+    const broken = { ...original, elements: original.elements.map((e) => ({ ...e, width: -5 })) }
+
+    const result = session.commands.loadProject(broken)
+
+    expect(result.ok).toBe(false)
+    expect(project()).toBe(before)
+    expect(selectedId()).toBe(id)
+  })
+
+  it.each([null, 'text', 42, [], {}, { schemaVersion: 999 }])('rejects %j without throwing or changing anything', (input) => {
+    const before = project()
+    expect(session.commands.loadProject(input).ok).toBe(false)
+    expect(project()).toBe(before)
+  })
+
+  it('rejects duplicate element ids', () => {
+    const { data, ids } = savedProjectWith(['rectangle', 'circle'])
+    const original = data as { elements: object[] }
+    const duplicated = { ...original, elements: original.elements.map((e) => ({ ...e, id: ids[0] })) }
+    expect(session.commands.loadProject(duplicated).ok).toBe(false)
+  })
+
+  it('clears a selection that points at an element missing from the new project', () => {
+    unwrap(addElement('circle'))
+    expect(selectedId()).not.toBeNull()
+    const { data } = savedProjectWith(['rectangle'])
+
+    unwrap(session.commands.loadProject(data))
+
+    expect(selectedId()).toBeNull()
+  })
+
+  it('keeps a selection that still exists in the new project', () => {
+    const id = unwrap(addElement('circle'))
+    const snapshot = JSON.parse(JSON.stringify(project())) as unknown
+
+    unwrap(session.commands.loadProject(snapshot))
+
+    expect(selectedId()).toBe(id)
+  })
+})
+
 describe('separation of project data and editor state', () => {
   it('selection never appears inside the project data', () => {
     unwrap(addElement('circle'))

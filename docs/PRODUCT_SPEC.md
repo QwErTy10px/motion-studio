@@ -127,6 +127,7 @@ These make the project data trustworthy before it can be saved, imported or chan
 | DI-6 | A project saved to JSON and read back is equal to the original. | U `projectJson` |
 | DI-7 | Two editor sessions never share a project, a selection or an id, so a test or a server can hold several. | U `session`, `createEditorCommands` |
 | DI-8 | `react-moveable` is pinned to an exact version. | U `uiBoundary` |
+| DI-9 | Replacing the whole project through the `loadProject` command validates it first and changes nothing if it is refused. If the selected element is not in the new project, the selection is cleared. | U `createEditorCommands` |
 
 The remaining Phase 1.5 behaviour (undo/redo, saving, project management, element editing) gets its own requirement IDs when each checkpoint is built.
 
