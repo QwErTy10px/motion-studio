@@ -172,7 +172,9 @@ Run and report the **actual** output of:
 4. `npm run build`
 5. `npm run verify:browser` for any change that touches `src/ui/` (it needs Microsoft Edge installed; see `docs/ARCHITECTURE.md` §7 for options)
 
-`.github/workflows/ci.yml` runs 1 to 4 on Linux, then 5 on a Windows runner (Edge is preinstalled there), on every push to `main` and every pull request. **The workflow has not run yet** (it needs a push, which needs the user's approval), so its Linux install and the Windows Edge lookup are unverified until the first run.
+`.github/workflows/ci.yml` runs 1 to 4 on Linux, then 5 on a Windows runner (Edge is preinstalled there), on every push to `main` and every pull request. Its first run failed at `npm ci` (see below); that is fixed locally, but the Windows Edge lookup is still unverified until a run gets that far.
+
+**The lockfile must work with npm 10, not only the npm on your machine.** CI uses Node 22, which ships npm 10, while a developer's machine may have npm 11. npm 11 accepted a `package-lock.json` that npm 10 rejected (two optional WebAssembly packages were missing from it), and the first CI run failed with `Missing: @emnapi/core@2.0.0-beta.2 from lock file`. After any change to dependencies, run `npx --yes npm@10 ci --dry-run` and report its exit code along with the other checks.
 
 Also keep the docs true: a change to the data model updates `docs/DATA_MODEL.md` (a unit test checks its example), a new limitation or shortcut goes in `docs/ROADMAP.md`, and a new behaviour gets a requirement in `docs/PRODUCT_SPEC.md`.
 
