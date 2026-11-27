@@ -6,7 +6,7 @@
  * not part of Phase 1. They are shown so the layout is final.
  */
 import { Clapperboard, Download, Play } from 'lucide-react'
-import { useProjectStore } from '../state/projectStore'
+import { useProjectStore } from './useStores'
 
 const COMING_LATER = 'Coming in a later phase'
 

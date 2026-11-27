@@ -43,6 +43,26 @@ describe('addElementToProject', () => {
     const result = addElementToProject(project, broken)
     expect(result).toEqual({ ok: false, error: 'Width must be at least 1' })
   })
+
+  it('rejects text on a rectangle and a button without text', () => {
+    const project = createEmptyProject()
+    expect(addElementToProject(project, { ...createElement(project, 'rectangle'), text: 'Hi' })).toEqual({
+      ok: false,
+      error: 'A rectangle element cannot have text',
+    })
+    const noLabel = { ...createElement(project, 'button') }
+    delete noLabel.text
+    expect(addElementToProject(project, noLabel)).toEqual({ ok: false, error: 'A button element needs text' })
+  })
+
+  it('stores the validated copy: names are trimmed and the caller keeps no reference into the project', () => {
+    const empty = createEmptyProject({ id: 'p1' })
+    const input = { ...createElement(empty, 'circle', 'a'), name: '  Sun  ' }
+    const added = unwrap(addElementToProject(empty, input))
+    expect(findElement(added, 'a')?.name).toBe('Sun')
+    expect(findElement(added, 'a')).not.toBe(input)
+    expect(input.name).toBe('  Sun  ') // the caller's object is untouched
+  })
 })
 
 describe('updateElementInProject', () => {
@@ -111,6 +131,28 @@ describe('updateElementInProject', () => {
     const result = updateElementInProject(project, 'a', { x: 50, width: -1 })
     expect(result.ok).toBe(false)
     expect(project).toEqual(snapshot)
+  })
+
+  it('refuses a change that would leave the element invalid as a whole', () => {
+    // The patch itself is fine (x: 5). The ELEMENT it would produce is not: a rectangle with text.
+    // The editor never creates such an element, so build the broken project by hand to prove the safety net.
+    const project = threeElementProject()
+    const corrupt: MotionProject = {
+      ...project,
+      elements: project.elements.map((element) => (element.id === 'a' ? { ...element, text: 'stray' } : element)),
+    }
+    expect(updateElementInProject(corrupt, 'a', { x: 5 })).toEqual({
+      ok: false,
+      error: 'A rectangle element cannot have text',
+    })
+    // The other elements are still editable.
+    expect(updateElementInProject(corrupt, 'b', { x: 5 }).ok).toBe(true)
+  })
+
+  it('an empty patch stays a no-op, without re-validating', () => {
+    const before = threeElementProject()
+    expect(unwrap(updateElementInProject(before, 'a', {}))).toBe(before)
+    expect(unwrap(updateElementInProject(before, 'a', { x: undefined }))).toBe(before)
   })
 })
 

@@ -39,9 +39,12 @@ export function addElementToProject(project: MotionProject, element: CanvasEleme
   if (!parsed.success) return fail(firstErrorMessage(parsed.error))
   if (findElement(project, element.id)) return fail(`An element with id "${element.id}" already exists`)
 
+  // Store the VALIDATED copy, not the caller's object. The schema normalises some values (it trims
+  // names), so the copy is what was actually checked, and the caller keeps no reference into the project.
+  const validated = parsed.data
   return ok(
     produce(project, (draft) => {
-      draft.elements.push(element)
+      draft.elements.push(validated)
     }),
   )
 }
@@ -58,7 +61,8 @@ export function updateElementInProject(
   id: string,
   patch: unknown,
 ): Result<MotionProject> {
-  if (!findElement(project, id)) return fail(`Element "${id}" not found`)
+  const current = findElement(project, id)
+  if (!current) return fail(`Element "${id}" not found`)
 
   const parsed = elementPatchSchema.safeParse(patch)
   if (!parsed.success) return fail(firstErrorMessage(parsed.error))
@@ -68,6 +72,17 @@ export function updateElementInProject(
   const changes = Object.fromEntries(
     Object.entries(parsed.data).filter(([, value]) => value !== undefined),
   ) as ElementPatch
+
+  // Nothing to change: hand back the same project (same identity) without doing any more work.
+  if (Object.keys(changes).length === 0) return ok(project)
+
+  // The patch was valid on its own, but the element it produces must be valid AS A WHOLE. This is
+  // the safety net for rules that compare fields (for example, `text` only on text and button
+  // elements), which a per-key patch schema cannot see. It also means a patch can never turn a
+  // valid element into an invalid one. The check parses one small object, which is cheap enough to
+  // run on every mouse move of a drag.
+  const result = canvasElementSchema.safeParse({ ...current, ...changes })
+  if (!result.success) return fail(firstErrorMessage(result.error))
 
   return ok(
     produce(project, (draft) => {

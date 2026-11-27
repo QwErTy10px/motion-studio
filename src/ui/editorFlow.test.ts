@@ -7,21 +7,24 @@
  * (Rendering itself is checked in the browser, see the Checkpoint 2 report.)
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createEmptyProject } from '../domain/projectOperations'
-import { addElement, deleteElement, selectElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
+import type { ElementType } from '../domain/types'
+import { createEditorSession, type EditorSession } from '../state/session'
 import { unwrap } from '../testing/unwrap'
 import { layersFrontToBack } from './layerOrder'
 
-const elements = () => useProjectStore.getState().project.elements
-const selectedId = () => useEditorStore.getState().selectedElementId
+// A fresh session (own stores and commands) for every test.
+let session: EditorSession
+
+const elements = () => session.stores.project.getState().project.elements
+const selectedId = () => session.stores.editor.getState().selectedElementId
+const addElement = (type: ElementType) => session.commands.addElement(type)
+const selectElement = (id: string | null) => session.commands.selectElement(id)
+const deleteElement = (id: string) => session.commands.deleteElement(id)
 /** What the layers panel would list, as ids. */
 const layerIds = () => layersFrontToBack(elements()).map((e) => e.id)
 
 beforeEach(() => {
-  useProjectStore.setState({ project: createEmptyProject({ id: 'flow' }) })
-  useEditorStore.setState({ selectedElementId: null })
+  session = createEditorSession()
 })
 
 describe('toolbox → canvas → layers', () => {
@@ -59,9 +62,9 @@ describe('selection stays in sync between canvas and layers', () => {
 
   it('deselecting does not change the project', () => {
     unwrap(addElement('rectangle'))
-    const before = useProjectStore.getState().project
+    const before = session.stores.project.getState().project
     unwrap(selectElement(null))
-    expect(useProjectStore.getState().project).toBe(before)
+    expect(session.stores.project.getState().project).toBe(before)
   })
 
   it('selecting an id that does not exist is rejected and keeps the current selection', () => {

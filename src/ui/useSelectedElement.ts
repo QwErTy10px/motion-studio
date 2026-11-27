@@ -8,8 +8,7 @@
  */
 import { findElement } from '../domain/projectOperations'
 import type { CanvasElement } from '../domain/types'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
+import { useEditorStore, useProjectStore } from './useStores'
 
 export function useSelectedElement(): CanvasElement | undefined {
   const selectedId = useEditorStore((state) => state.selectedElementId)

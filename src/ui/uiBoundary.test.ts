@@ -9,6 +9,7 @@
  * It reads the real source text of every non-test file in src/ui.
  */
 import { describe, expect, it } from 'vitest'
+import packageJson from '../../package.json?raw'
 
 const sources = import.meta.glob('./*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<
   string,
@@ -43,6 +44,14 @@ describe('UI layer boundary', () => {
     expect(importers).toEqual(['./SelectionOverlay.tsx'])
   })
 
+  it('pins react-moveable to an exact version', () => {
+    // react-moveable is 0.x, where a minor release may change behaviour, and the app relies on three
+    // non-default options (see SelectionOverlay.tsx). A "^" range would let `npm install` upgrade it
+    // silently. To upgrade on purpose: change this version, then run `npm run verify:browser`.
+    const { dependencies } = JSON.parse(packageJson) as { dependencies: Record<string, string> }
+    expect(dependencies['react-moveable']).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+
   it('keeps the checkResizableError workaround (and its explanation) in SelectionOverlay.tsx', () => {
     const overlay = sources['./SelectionOverlay.tsx'] ?? ''
     expect(overlay).toMatch(/checkResizableError=\{false\}/)
@@ -51,6 +60,25 @@ describe('UI layer boundary', () => {
 
   it.each(uiFiles)('%s never calls the domain mutation functions', (path, source) => {
     expect(source, path).not.toMatch(/\b(addElementToProject|updateElementInProject|removeElementFromProject)\b/)
+  })
+
+  it.each(uiFiles)('%s does not import the persistence layer or IndexedDB', (path, source) => {
+    // Saving is the state layer's job (Phase 1.5, Checkpoint 4). Components only see its status.
+    for (const module of importedModules(source)) {
+      expect(module, `${path} imports "${module}"`).not.toMatch(/persistence/)
+      expect(module, `${path} imports "${module}"`).not.toBe('idb')
+    }
+  })
+
+  it('lets only useStores.ts import the app session or the store and command factories', () => {
+    // Components read stores through the hooks in useStores.ts and change them through editorCommands.ts.
+    // Importing the session (or building their own commands) elsewhere would be a second way in.
+    const importers = uiFiles
+      .filter(([, source]) =>
+        importedModules(source).some((module) => /state\/(appSession|session|projectStore|editorStore|createEditorCommands)$/.test(module)),
+      )
+      .map(([path]) => path)
+    expect(importers).toEqual(['./useStores.ts'])
   })
 
   it.each(uiFiles)('%s does not write to the stores directly', (path, source) => {

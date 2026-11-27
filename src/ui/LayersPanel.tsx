@@ -9,11 +9,10 @@
 import { memo, useMemo } from 'react'
 import type { ElementType } from '../domain/types'
 import { selectElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
 import { ELEMENT_META } from './elementMeta'
 import { layersFrontToBack } from './layerOrder'
 import { reportFailure } from './reportFailure'
+import { useEditorStore, useProjectStore } from './useStores'
 
 interface RowProps {
   id: string

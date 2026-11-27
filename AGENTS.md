@@ -15,7 +15,9 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 - Delete, via the properties panel and a Delete/Backspace shortcut that ignores typing.
 - Disabled Preview and Export placeholders in the toolbar, and a timeline placeholder (no behaviour).
 
-**Out of scope for Phase 1.** Do not build any of these, even partially, unless the user asks:
+**Phase 1.5, editor infrastructure (in progress, built in checkpoints).** The user approved this plan: creatable stores and sessions, stricter validation and a migration strategy, undo/redo with gesture transactions, IndexedDB persistence with autosave, project management and JSON import/export, editing of names, text and styles, a pinned Moveable, and CI. The checkpoints and the decisions behind them are summarised in `docs/ROADMAP.md` §1. **Checkpoint 1 (architecture and schema) is built and awaiting approval**; build only the checkpoint the user has approved, as always.
+
+**Out of scope for Phase 1 and 1.5.** Do not build any of these, even partially, unless the user asks:
 
 - Playback, timeline, keyframes, animation engine.
 - AI features, MCP server, RAG.
@@ -38,10 +40,10 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 | Build | Vite 8, `@vitejs/plugin-react` 6 | |
 | Language | TypeScript 7 (`typescript` ~7.0.2) | Run with `tsc --noEmit` |
 | Styling | Tailwind CSS 4 (`@tailwindcss/vite`) | |
-| Client state | Zustand 5 | Two stores only, see §5 |
+| Client state | Zustand 5 | Store factories on `zustand/vanilla`, grouped in a session. See §7 |
 | Domain immutability | Immer 11 | Used only inside `src/domain` |
 | Validation | Zod 4 | Used only inside `src/domain` |
-| Drag, resize, rotate | react-moveable 0.56 | Chosen by the user. Requires the workaround in §8 |
+| Drag, resize, rotate | react-moveable **0.56.0, pinned exactly** (no `^`) | Chosen by the user. Requires the workaround in §8. A test fails if the pin is loosened. |
 | Icons | lucide-react | |
 | Unit tests | Vitest 5 | Decided by the user |
 | Browser tests | playwright-core (dev only) | Drives the installed Microsoft Edge; downloads no browsers. Scripts in `scripts/browser-verify/` |
@@ -66,25 +68,30 @@ Windows note: run `npm test` from **PowerShell**. Under the Git Bash shell, Vite
 
 ```
 src/
-  domain/      Pure business logic and data model. No UI, no state library.
-  state/       Zustand stores and the editor commands that act on them.
-  ui/          React components. Renders state, dispatches commands. Rules enforced by src/ui/uiBoundary.test.ts.
-  testing/     Test helpers only. Never imported by app code.
-scripts/       Browser verification (scripts/browser-verify): `npm run verify:browser`.
-docs/          Human-readable documentation.
+  domain/       Pure business logic and data model. No UI, no state library.
+  state/        Store factories, sessions and the editor commands that act on them. No React.
+  persistence/  Reserved for IndexedDB code (Checkpoint 4). Empty today; its rule is already enforced.
+  ui/           React components. Renders state, dispatches commands. Rules enforced by src/ui/uiBoundary.test.ts.
+  testing/      Test helpers only. Never imported by app code.
+scripts/        Browser verification (scripts/browser-verify): `npm run verify:browser`.
+docs/           Human-readable documentation.
+.github/        CI workflow (`workflows/ci.yml`).
 ```
 
 ### Dependency rules (these are enforced, see below)
 
 1. **`src/domain/` imports only** sibling files in the same folder, `zod`, or `immer`. It must not import React, Zustand, react-moveable, or any browser-only global (`window.`, `document.`, `localStorage.`, `sessionStorage.`).
    - Enforced by `src/domain/domainBoundary.test.ts`, which reads the real source text of every domain file.
-2. `src/state/` may import `src/domain/` and `zustand`. It must not import React or UI components.
-3. `src/ui/` may import everything above, plus React and react-moveable. Nothing imports from `src/ui/`.
-4. **React components never modify project data directly.** They read from stores and call functions in `src/state/editorCommands.ts`.
-   - Enforced by `src/ui/uiBoundary.test.ts`: UI files may not import `immer`, `zod`, `domain/schema` or `domain/elementFactory`, may not call the domain mutation functions, and may not call `getState`/`setState`, `setSelectedElementId` or the store actions (`.addElement`, `.updateElement`, `.removeElement`).
+2. `src/state/` may import siblings, `src/domain/`, and **`zustand/vanilla`** (Zustand without React). It must not import React, plain `zustand`, UI components or browser globals, so it runs in Node. It may refer to `src/persistence/` only with `import type`.
+   - Enforced by `src/state/stateBoundary.test.ts`.
+3. `src/persistence/` may import siblings, `src/domain/` and the `idb` package, and nothing else: no React, Zustand, state or UI.
+   - Enforced by `src/persistence/persistenceBoundary.test.ts`.
+4. `src/ui/` may import everything above except persistence, plus React and react-moveable. Nothing imports from `src/ui/`.
+5. **React components never modify project data directly.** They read from stores through the hooks in `src/ui/useStores.ts` and call functions in `src/state/editorCommands.ts`.
+   - Enforced by `src/ui/uiBoundary.test.ts`: UI files may not import `immer`, `zod`, `domain/schema` or `domain/elementFactory`, may not import persistence or `idb`, may not call the domain mutation functions, and may not call `getState`/`setState`, `setSelectedElementId` or the store actions (`.addElement`, `.updateElement`, `.removeElement`). Only `useStores.ts` may import the app session or the store and command factories.
    - Display-only helpers (e.g. `elementCss`, `layerOrder`) are pure functions in `src/ui/` with unit tests.
 
-The reason for rule 1: the same domain code must later run in a backend or an MCP server, which have no React or browser.
+The reason for rule 1: the same domain code must later run in a backend or an MCP server, which have no React or browser. Rule 2 extends that to the stores and commands.
 
 ## 5. Data conventions
 
@@ -100,9 +107,13 @@ These are the single source of truth. `src/domain/types.ts` has the full header 
 - **Scale:** `1` means original size. Not used in Phase 1.
 - **Stacking:** the order of `project.elements` is the stacking order. Index `0` is the back, the last item is the front. The layers panel shows them reversed.
 - **IDs:** `crypto.randomUUID()`. Never change, never reuse.
-- **Project shape:** `schemaVersion: 1`. Bump it when the shape changes, so saved projects can be migrated.
+- **Project shape:** `schemaVersion: 1`. When the shape changes, bump `CURRENT_SCHEMA_VERSION` (`src/domain/migrations.ts`) and register a pure migration for the old version. Rules are in `docs/DATA_MODEL.md` §6.
 - **Colours:** `#rrggbb` or `transparent`.
 - **Limits:** defined once in `LIMITS` in `src/domain/schema.ts`. Change limits there, nowhere else.
+- **Names:** layer and project names are trimmed (surrounding spaces removed, not rejected), then 1 to 100 characters.
+- **Text:** at most 500 characters. Required on `text` and `button` elements, forbidden on `rectangle` and `circle`.
+- **Ids:** unique within a project. The project schema rejects a repeat, and an element's id is never changed or reused.
+- **Font weight:** 100 to 900 in steps of 100.
 - **Patches:** `elementPatchSchema` is `strictObject`, so unknown keys are rejected. `id` and `type` cannot be changed through a patch.
 - **Undefined in patches:** ignored. `{ x: undefined }` does not overwrite `x`.
 
@@ -111,15 +122,19 @@ These are the single source of truth. `src/domain/types.ts` has the full header 
 - Operations are **pure functions**: they take a project and return a new project. The input is never mutated (Immer does this).
 - Expected failures return `Result<T>` (`ok(value)` or `fail(message)`) instead of throwing. Callers must check `result.ok`.
 - Inputs that come from the user, a gesture or an AI are typed `unknown` and validated with Zod before use.
+- **A whole project that comes from outside** (a saved record, an imported file, later an AI) goes through `parseProject` / `parseProjectJson` in `src/domain/projectJson.ts`: the single gate. It migrates old versions, refuses newer ones, then validates strictly. Do not validate or "repair" a project anywhere else.
+- Rules that compare fields (unique ids, `text` only where it belongs) live in `src/domain/projectValidation.ts` and are wired into the schemas in `schema.ts`.
+- An update validates the element it would produce, not only the patch, so no operation can create an invalid element.
 - Adding an element type means changing three places: `ElementType` in `types.ts`, the schema enum in `schema.ts`, and `TYPE_DEFAULTS` in `elementFactory.ts`.
 
 ## 7. State and command conventions
 
-- **`projectStore`** holds the saved document (`project`). It contains no business rules. Each action passes the current project to a domain function and stores the result only if it succeeded.
+- **Stores are created, not global.** `createProjectStore()` and `createEditorStore()` (on `zustand/vanilla`) are factories, and `createEditorSession()` (`src/state/session.ts`) creates both stores plus their commands. The running app has exactly one session, `appSession` (`src/state/appSession.ts`). **Tests create their own session** and use `session.stores` and `session.commands`. Never import `appSession` in a test, and never reset a shared store by hand.
+- **`projectStore`** holds the saved document (`project`). It contains no business rules. Each action passes the current project to a domain function and stores the result only if it succeeded. `replaceProject` swaps in a whole project and does not validate: data from outside goes through `parseProject` first.
 - **`editorStore`** holds temporary UI state (`selectedElementId`). It must never be saved or exported. Reloading clears it.
-- **`editorCommands.ts`** is the only public way to change the editor. Buttons, keyboard shortcuts, gestures and future AI/MCP tools all call these functions.
+- **`createEditorCommands.ts`** holds the command logic. **`editorCommands.ts`** exposes those commands as plain functions bound to the app session, and is the only way UI code changes the editor. Buttons, keyboard shortcuts, gestures and future AI/MCP tools all call these functions.
 - **Do not duplicate state logic in React components.** No component should build a project, validate a value, or decide how selection changes. If a component needs logic, put it in a domain function or a command.
-- Components subscribe to stores with selectors (e.g. `useProjectStore((s) => s.project.elements)`), so they re-render only when the data they use changes.
+- Components subscribe to stores with selectors through the hooks in `src/ui/useStores.ts` (e.g. `useProjectStore((s) => s.project.elements)`), so they re-render only when the data they use changes.
 
 ## 8. React Moveable: required workaround
 
@@ -156,6 +171,8 @@ Run and report the **actual** output of:
 3. `npm test`
 4. `npm run build`
 5. `npm run verify:browser` for any change that touches `src/ui/` (it needs Microsoft Edge installed; see `docs/ARCHITECTURE.md` §7 for options)
+
+`.github/workflows/ci.yml` runs 1 to 4 on Linux, then 5 on a Windows runner (Edge is preinstalled there), on every push to `main` and every pull request. **The workflow has not run yet** (it needs a push, which needs the user's approval), so its Linux install and the Windows Edge lookup are unverified until the first run.
 
 Also keep the docs true: a change to the data model updates `docs/DATA_MODEL.md` (a unit test checks its example), a new limitation or shortcut goes in `docs/ROADMAP.md`, and a new behaviour gets a requirement in `docs/PRODUCT_SPEC.md`.
 

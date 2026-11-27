@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createEmptyProject, findElement } from '../domain/projectOperations'
-import { addElement, updateElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
+import { findElement } from '../domain/projectOperations'
+import { createEditorSession, type EditorSession } from '../state/session'
 import { unwrap } from '../testing/unwrap'
 import { commitFieldText, parseNumberText, PROPERTY_FIELDS, type PropertyField } from './propertyFields'
 
@@ -68,17 +66,19 @@ describe('field conversions', () => {
 
 // These use the REAL command, store and domain schema: the panel must be gated by the domain.
 describe('commitFieldText against the real store', () => {
+  // A fresh session per test: its own project store and commands, so no manual reset is needed.
+  let session: EditorSession
   let id: string
+  const updateElement = (elementId: string, patch: unknown) => session.commands.updateElement(elementId, patch)
   const element = () => {
-    const found = findElement(useProjectStore.getState().project, id)
+    const found = findElement(session.stores.project.getState().project, id)
     if (!found) throw new Error('element missing')
     return found
   }
 
   beforeEach(() => {
-    useProjectStore.setState({ project: createEmptyProject({ id: 'props' }) })
-    useEditorStore.setState({ selectedElementId: null })
-    id = unwrap(addElement('rectangle'))
+    session = createEditorSession()
+    id = unwrap(session.commands.addElement('rectangle'))
   })
 
   it('applies a valid value', () => {

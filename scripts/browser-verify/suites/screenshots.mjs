@@ -1,5 +1,5 @@
 /**
- * Produces the screenshots used in the README and docs (docs/images/).
+ * Produces the screenshots kept in docs/images/ (for documentation and for the project page).
  *
  *   npm run screenshots
  *

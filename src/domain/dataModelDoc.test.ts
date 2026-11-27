@@ -4,10 +4,13 @@
  */
 import { describe, expect, it } from 'vitest'
 import dataModelDoc from '../../docs/DATA_MODEL.md?raw'
+import { CURRENT_SCHEMA_VERSION } from './migrations'
 import { LIMITS, motionProjectSchema } from './schema'
 
 const exampleJson = (() => {
-  const match = /```json\n([\s\S]*?)\n```/.exec(dataModelDoc)
+  // `\r?\n`, not `\n`: on Windows, Git (autocrlf) checks text files out with CRLF line endings, and this
+  // test used to fail to find the example there. JSON.parse ignores the extra `\r`.
+  const match = /```json\r?\n([\s\S]*?)\r?\n```/.exec(dataModelDoc)
   if (!match?.[1]) throw new Error('docs/DATA_MODEL.md has no ```json example')
   return JSON.parse(match[1]) as unknown
 })()
@@ -26,5 +29,15 @@ describe('docs/DATA_MODEL.md', () => {
     expect(dataModelDoc).toContain(`${LIMITS.rotation.min.toLocaleString('en-US').replace('-', '−').replace(',', ' ')} – ${spaced(LIMITS.rotation.max)}`)
     expect(dataModelDoc).toContain(`${LIMITS.opacity.min} – ${LIMITS.opacity.max}`)
     expect(dataModelDoc).toContain(`${LIMITS.fontWeight.min} – ${LIMITS.fontWeight.max}`)
+  })
+
+  it('states the name and text length limits', () => {
+    expect(dataModelDoc).toContain(`1 – ${LIMITS.name.maxLength} characters`)
+    expect(dataModelDoc).toContain(`0 – ${LIMITS.text.maxLength} characters`)
+  })
+
+  it('states the schema version the code writes', () => {
+    // The doc says `schemaVersion` is the literal `1`; keep it true when the version is bumped.
+    expect(dataModelDoc).toContain(`schemaVersion\` is the literal \`${CURRENT_SCHEMA_VERSION}\``)
   })
 })

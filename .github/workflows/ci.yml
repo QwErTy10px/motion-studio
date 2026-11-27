@@ -1,0 +1,69 @@
+# Continuous integration: runs the project's automatic checks on every push to main and on every
+# pull request, so a regression is found by a machine and not by whoever happens to run the scripts.
+#
+# Two jobs, because they need different machines:
+#   checks   the fast static and unit checks. Plain Linux, no browser.
+#   browser  the real-browser tests (`npm run verify:browser`). They drive Microsoft Edge, which is
+#            preinstalled on GitHub's Windows runners, so nothing has to be downloaded. This is the
+#            suite that catches layout and drag/resize bugs that unit tests cannot see.
+#            It runs only after `checks` passes, so a broken build does not waste Windows minutes.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the repository. It needs no permission to write anything.
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run that is still going.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # package.json asks for Node 22.12 or newer; "22" resolves to the latest 22.x.
+          node-version: 22
+          cache: npm
+
+      # `npm ci` installs exactly what package-lock.json says (and fails if it disagrees with
+      # package.json), which is what makes CI reproducible. `npm install` may change versions.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  browser:
+    name: Browser tests (Edge on Windows)
+    needs: checks
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        # PowerShell, the shell the project's Windows notes (AGENTS.md) say to use.
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Starts its own dev server and drives Edge. If Edge is ever not found, the scripts accept an
+      # EDGE_PATH environment variable (see docs/ARCHITECTURE.md §7).
+      - run: npm run verify:browser

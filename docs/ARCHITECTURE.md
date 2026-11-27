@@ -2,13 +2,13 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: domain and state layers (Checkpoint 1) and the UI layer (Checkpoints 2 and 3).
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework). Later Phase 1.5 checkpoints (undo/redo, persistence, project management, element editing) are not built yet and are described only where noted.
 
 ## 1. Layers at a glance
 
 ```
             ┌──────────────────────────────────────┐
-            │  UI (src/ui/)        Checkpoint 2+   │  React components, react-moveable
+            │  UI (src/ui/)                         │  React components, react-moveable
             └───────────────┬──────────────────────┘
                             │ calls commands, reads stores with selectors
             ┌───────────────▼──────────────────────┐
@@ -23,15 +23,20 @@ Status: describes the **current** code: domain and state layers (Checkpoint 1) a
 
 Each layer may only depend on the layers below it. The domain layer depends on nothing in the app.
 
+A fourth layer, `src/persistence/` (saving to the browser's IndexedDB), is **reserved but empty**. Its rule is already enforced by `persistence/persistenceBoundary.test.ts`: it may import only the domain and the `idb` package, never React, Zustand, the state layer or the UI. The state layer may refer to it only through `import type`, and the UI not at all, so storage can be swapped or moved behind a server later.
+
 ## 2. Domain layer (`src/domain/`)
 
 | File | Responsibility |
 |---|---|
 | `types.ts` | TypeScript types: `ElementType`, `ElementStyle`, `CanvasElement`, `CanvasSettings`, `MotionProject`. Header comment is the **data conventions** source of truth. |
-| `schema.ts` | Zod schemas (`canvasElementSchema`, `motionProjectSchema`, `elementPatchSchema`), the `LIMITS` table, and `firstErrorMessage`. |
+| `schema.ts` | Zod schemas (`canvasElementSchema`, `motionProjectSchema`, `elementPatchSchema`), the `LIMITS` table, and `firstErrorMessage`. The element and project schemas also apply the cross-field rules from `projectValidation.ts` and trim names. |
+| `projectValidation.ts` | Rules that compare fields and so do not fit in a single-field schema: unique element ids, and `text` only on text and button elements. Plain functions with no Zod, wired into `schema.ts`. |
+| `migrations.ts` | `CURRENT_SCHEMA_VERSION`, the (empty) `MIGRATIONS` registry and `migrateProject`: upgrades old saved data one version at a time, refuses data from a newer app. |
+| `projectJson.ts` | `parseProject`, `parseProjectJson`, `serializeProject`. `parseProject` (migrate, then validate) is the single gate for any project that did not come from our own code. |
 | `result.ts` | `Result<T>` type with `ok()` and `fail()`. Expected failures are values, not exceptions. |
 | `elementFactory.ts` | `createElement`, `nextElementName`. Builds new elements with per-type defaults, centred on the canvas and cascaded. Does **not** add them to a project. |
-| `projectOperations.ts` | `createEmptyProject`, `findElement`, `addElementToProject`, `updateElementInProject`, `removeElementFromProject`. Pure functions. |
+| `projectOperations.ts` | `createEmptyProject`, `findElement`, `addElementToProject`, `updateElementInProject`, `removeElementFromProject`. Pure functions. Both add and update validate the element **as a whole** (the update checks the element it would produce), so no operation can create an invalid element. |
 | `domainBoundary.test.ts` | Architecture test. Fails if a domain file imports a non-allowed package or uses a browser global. |
 
 ### Why these pieces are separate
@@ -45,9 +50,25 @@ Each layer may only depend on the layers below it. The domain layer depends on n
 
 | File | Responsibility |
 |---|---|
-| `projectStore.ts` | Zustand store holding the saved document (`project`). Actions: `addElement`, `updateElement`, `removeElement`. |
-| `editorStore.ts` | Zustand store for temporary UI state: `selectedElementId`. Never saved or exported. |
-| `editorCommands.ts` | The public API for changing the editor: `addElement(type)`, `updateElement(id, patch)`, `selectElement(id | null)`, `deleteElement(id)`, `deleteSelectedElement()`. |
+| `projectStore.ts` | `createProjectStore(initialProject?)`: a Zustand store holding the saved document (`project`). Actions: `addElement`, `updateElement`, `removeElement`, `replaceProject`. |
+| `editorStore.ts` | `createEditorStore()`: a Zustand store for temporary UI state: `selectedElementId`. Never saved or exported. |
+| `createEditorCommands.ts` | `createEditorCommands(stores)`: builds the commands for one set of stores: `addElement(type)`, `updateElement(id, patch)`, `selectElement(id \| null)`, `deleteElement(id)`, `deleteSelectedElement()`. The real logic and the documentation of each command live here. |
+| `session.ts` | `createEditorSession({ initialProject? })`: creates both stores and their commands together. This is the unit that can exist more than once. |
+| `appSession.ts` | The **one** session the running app uses. The only module-level session. |
+| `editorCommands.ts` | The commands as plain functions bound to the app session. This is what UI code imports: `addElement('circle')`, and so on. |
+| `stateBoundary.test.ts` | Architecture test: no React, no UI, no browser globals in `src/state/`. |
+
+### Stores are created, not global
+
+Both stores come from factory functions built on `zustand/vanilla`, which is Zustand without React. Before Phase 1.5 they were module-level singletons: importing the file created the one store everybody shared. That had two costs. Tests had to reset the shared stores by hand, and a server that needed two projects at once (an MCP server with two connections, say) could not have them. Now:
+
+- **Each test creates its own session** with `createEditorSession()`, so nothing leaks between tests and nothing needs resetting.
+- **The app creates one** in `appSession.ts`. `editorCommands.ts` binds its commands, and `src/ui/useStores.ts` subscribes React to its stores. Those are the only two readers of it (a boundary test enforces this), so UI code did not have to change beyond one import line per file.
+- **The state layer has no React in it**, so the same code runs in Node. `stateBoundary.test.ts` enforces that.
+
+A session is the natural place to hang more per-project state. Undo history and save status will be created there too (Checkpoints 2 and 4).
+
+`replaceProject(project)` swaps in a whole project. It does not validate, on purpose: data from outside goes through `parseProject` first, and restoring an earlier state (undo) must keep that state's object identity so unchanged elements are not re-rendered.
 
 ### Two stores, on purpose
 
@@ -62,7 +83,7 @@ Keeping them apart means a saved file never contains UI state, and undo/redo (la
 
 ### Stores contain no business rules
 
-`projectStore` has one private helper, `apply(operation)`. It runs a domain function on the current project and stores the result **only if it succeeded**. A rejected change leaves state exactly as it was.
+`createProjectStore` has one private helper, `apply(operation)`. It runs a domain function on the current project and stores the result **only if it succeeded**. A rejected change leaves state exactly as it was.
 
 ### Commands coordinate both stores
 
@@ -93,6 +114,7 @@ Putting this sequence in one command means no component has to remember it.
 | `useDeleteShortcut.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`. |
 | `geometry.ts` | Pure: rounds gesture numbers to 2 decimals. |
 | `pointer.ts` | Pure: whether a press on the workspace should clear the selection (not on a scrollbar, not a right-click). |
+| `useStores.ts` | The hooks `useProjectStore(selector)` and `useEditorStore(selector)`: how components **read** the app session's stores. The only UI file allowed to import the session. |
 | `useSelectedElement.ts` | Hook: the selected element (selection from the editor store, data from the project store). |
 | `elementCss.ts` | Pure: `CanvasElement` → CSS (`translate(x, y) rotate(deg)` from `left:0; top:0`). |
 | `layerOrder.ts` | Pure: reverses `elements` for the layers list. |
@@ -196,6 +218,11 @@ editorCommands.updateElement(id, { x: 'abc' })
    → projectStore.updateElement → updateElementInProject
        → elementPatchSchema.safeParse        ← rejects 'abc', returns fail('X must be a number')
        → state unchanged
+
+editorCommands.updateElement(id, { x: 50 })
+   → elementPatchSchema.safeParse            ← the patch is valid
+   → canvasElementSchema.safeParse(element + patch)   ← and so is the element it would produce
+   → Immer applies it, state updated
 ```
 
 ### Rule of thumb
@@ -210,6 +237,9 @@ editorCommands.updateElement(id, { x: 'abc' })
 - **Runtime validation** with Zod (`safeParse`, `strictObject` to reject unknown keys, `.partial()` for patches).
 - **Result type** (`ok` / `fail`): errors as values.
 - **Store and command pattern**: stores hold state; commands are the single entry point for changes.
+- **Factory and session**: stores and commands are created by functions, grouped in a session. Tests and servers create their own; the app creates one.
+- **Single gate for untrusted data**: every project that did not come from our own code goes through `parseProject` (migrate, then validate). Nothing else decides whether outside data is acceptable.
+- **Schema migration**: saved data carries a `schemaVersion`; older versions are upgraded one step at a time, newer ones are refused.
 - **Selectors** (Zustand): components subscribe to a slice and re-render only when it changes.
 - **Stable IDs** (UUID): elements are referenced by id, never by array index, so reordering or deleting never breaks a reference.
 - **Stacking by array order**: index 0 is the back.
@@ -254,7 +284,7 @@ This turns off the corrective step. React state is then the only source of geome
 
 ### Risk to watch
 
-If a future version of `react-moveable` changes this option's behaviour, resizes will break again. Run `npm run verify:browser` after any upgrade of it.
+If a future version of `react-moveable` changes this option's behaviour, resizes will break again. That is why the dependency is **pinned to an exact version** (`0.56.0`, no `^`): a 0.x package may change behaviour in a minor release, and `npm install` must not upgrade it silently. `uiBoundary.test.ts` fails if the pin is loosened. To upgrade on purpose, change the version, then run `npm run verify:browser`.
 
 ## 7. Testing
 
@@ -264,16 +294,24 @@ Three layers, because each catches different mistakes.
 
 | Test file | What it covers |
 |---|---|
-| `domain/schema.test.ts` | Valid and invalid values, limits, unknown keys rejected. |
+| `domain/schema.test.ts` | Valid and invalid values, limits, unknown keys rejected; name trimming, text and font-weight rules, duplicate ids. |
+| `domain/projectValidation.test.ts` | The cross-field rule functions (unique ids, text only where it belongs). |
+| `domain/migrations.test.ts` | The migration runner with fake registries: chains, missing steps, throwing steps, newer versions, input never modified. |
+| `domain/projectJson.test.ts` | `parseProject` / `parseProjectJson` / `serializeProject`: accepted and refused data, error locations, round-trip. |
 | `domain/elementFactory.test.ts` | Defaults, naming, cascade placement. |
-| `domain/projectOperations.test.ts` | Add, update, remove, duplicate ids, immutability. |
+| `domain/projectOperations.test.ts` | Add, update, remove, duplicate ids, immutability, whole-element validation. |
 | `domain/domainBoundary.test.ts` | Import and browser-global rules for `src/domain/`. |
 | `domain/dataModelDoc.test.ts` | The JSON example and limits in `docs/DATA_MODEL.md` match the real schema. |
-| `state/editorCommands.test.ts` | Commands across both stores. |
+| `state/createEditorCommands.test.ts` | Every command across both stores, on an isolated session. |
+| `state/session.test.ts` | Stores and sessions are independent: two never share a project, selection or id. |
+| `state/editorCommands.test.ts` | The exported commands are bound to the app session. |
+| `state/stateBoundary.test.ts` | No React, no UI, no browser globals in `src/state/`; only `editorCommands.ts` reads the app session. |
+| `persistence/persistenceBoundary.test.ts` | The import rule for the (still empty) persistence layer, tested on its own rule function. |
+| `testing/imports.test.ts` | The import reader that the boundary tests rely on (including a file that starts with a byte-order mark). |
 | `ui/elementCss.test.ts` | Element → CSS: transform order, circle rounding, label alignment, no mutation. |
 | `ui/layerOrder.test.ts` | Front-first ordering, no mutation. |
 | `ui/editorFlow.test.ts` | Toolbox → canvas → layers flows and selection sync, through the real stores and commands. |
-| `ui/uiBoundary.test.ts` | UI files hold no state logic; `react-moveable` appears only in `SelectionOverlay.tsx`; the `checkResizableError={false}` workaround is present. |
+| `ui/uiBoundary.test.ts` | UI files hold no state logic and do not import persistence or IndexedDB; only `useStores.ts` imports the app session; `react-moveable` appears only in `SelectionOverlay.tsx`, is pinned to an exact version, and the `checkResizableError={false}` workaround is present. |
 | `ui/geometry.test.ts` | Rounding of gesture values. |
 | `ui/propertyFields.test.ts` | Text parsing, unit conversion, and every invalid-value case against the real store and domain schema. |
 | `ui/shortcuts.test.ts` | When Delete/Backspace may and may not fire. |
@@ -344,7 +382,7 @@ Known gaps: Moveable's drag handles are pointer-only (the properties panel is th
 
 ### Animation tracks and keyframes
 
-Data (project schema version 2, with a pure `migrateV1toV2`):
+Data (project schema version 2, with a pure migration registered as `MIGRATIONS[1]` in `src/domain/migrations.ts`):
 
 ```ts
 interface Keyframe { timeMs: number; value: number; easing: string /* e.g. 'linear', 'ease-in' */ }
@@ -381,8 +419,8 @@ Still missing: the schema and operations above; a timeline UI; the selection ove
 - **Inputs are already untrusted.** Patches are `unknown`, validated by strict Zod schemas that name valid ranges. A bad value returns one readable sentence, which is what a tool returns to a model.
 - **Tool definitions can come from the schemas.** Zod 4 can emit JSON Schema (`z.toJSONSchema`); confirm against the installed version when implementing.
 - **Reading state:** the project is plain JSON, and `docs/DATA_MODEL.md` is the vocabulary a model needs (units, origin, stacking, ranges).
-- **Running headless:** an MCP server in Node imports `src/domain` directly (the boundary test guarantees it has no browser dependency). Commands currently use module-level Zustand singletons (TD-2); a store factory, or a small "session" object that owns a project, removes that coupling. Zustand's vanilla stores also run in Node.
-- **Still missing:** persistence (a server must load and save something), schema invariants for untrusted files (TD-3), patching of `name`, `text` and `style` (TD-4), and addressing elements by id in every tool (already the rule; names are not unique, TD-10).
+- **Running headless:** an MCP server in Node imports `src/domain` directly (the boundary test guarantees it has no browser dependency). Since Phase 1.5 Checkpoint 1 it can also create an editor session (`createEditorSession()` in `src/state/session.ts`): the stores are factories on `zustand/vanilla` and the commands take their stores as a parameter, so one server can hold one session per connection with no React and no shared state. `stateBoundary.test.ts` keeps `src/state/` free of React and browser globals.
+- **Still missing:** persistence (a server must load and save something; the `parseProject` gate and the `src/persistence/` boundary are in place for it), patching of `name`, `text` and `style` (TD-4), and addressing elements by id in every tool (already the rule; names are not unique, TD-10). Untrusted files are already validated, including unique ids and where `text` may appear.
 - **RAG, authentication and a backend** are independent of the editor. Nothing in the architecture blocks them, and nothing here prepares for them beyond keeping the domain portable.
 
 ## 10. Performance observations
@@ -396,6 +434,8 @@ Measured with `npm run perf:browser`: production build, a real mouse drag of one
 | 300 | 6.3 to 6.4 ms | 2.3 ms | 0 |
 
 (Two runs. A 16 ms budget is one frame at 60 Hz.)
+
+**Re-measured after Phase 1.5 Checkpoint 1**, which made every update validate the whole element (not just the patch) on every mouse move: 4.36 ms at 24 elements, 5.64 ms at 100 and 6.83 ms at 300, with 0 other elements touched and about 2.2 to 2.5 ms of JavaScript. That is within the range above, so the extra check costs nothing measurable at these sizes. (One run; the machine and run-to-run noise are about ±0.5 ms.)
 
 What the review found and changed:
 
@@ -412,14 +452,14 @@ Remaining cost and limits:
 
 ## 11. Bundle size
 
-`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **566 kB minified, 178 kB gzip**. `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **567 kB minified, 178 kB gzip**. `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
 
 | Contributor | Minified | Share |
 |---|---|---|
 | react-dom | 207 kB | 37 % |
 | **react-moveable and 13 helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 40 % |
 | zod | 84 kB | 15 % |
-| App code (`src/`) | 18 kB | 3 % |
+| App code (`src/`) | 19 kB | 3 % |
 | immer | 9 kB | 1.7 % |
 | react, scheduler | 12 kB | 2 % |
 | lucide-react (4 icons used) | 5 kB | 1 % |

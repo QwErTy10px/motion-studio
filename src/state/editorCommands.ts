@@ -1,61 +1,14 @@
 /**
- * Editor commands: the one public way to change the editor.
+ * The editor commands, as plain functions bound to the app's session.
  *
- * A "command" is a plain function that does one user-level action, such as
- * "add a rectangle" or "delete the selected element". Commands coordinate
- * BOTH stores, so the stores stay simple and the rules live in one place.
+ * UI code imports from THIS file: `addElement('circle')`, `updateElement(id, patch)`, and so on.
+ * The functions themselves are built by `createEditorCommands` (createEditorCommands.ts), which holds
+ * the real logic and the documentation of each command. This file only binds them to the one session
+ * the running app uses, so components do not need to know sessions exist.
  *
- * Buttons, keyboard shortcuts, drag gestures and (later) AI/MCP tools should
- * all call these functions rather than touching the stores directly.
- *
- * Commands never throw for expected problems. They return a `Result` so the
- * caller can show the message to the user.
+ * Tests do not import from here (the app session is shared). They create their own session with
+ * `createEditorSession()` and use `session.commands`.
  */
-import { createElement } from '../domain/elementFactory'
-import { findElement } from '../domain/projectOperations'
-import { fail, ok, type Result } from '../domain/result'
-import type { ElementType } from '../domain/types'
-import { useEditorStore } from './editorStore'
-import { useProjectStore } from './projectStore'
+import { appSession } from './appSession'
 
-/** Creates a new element of `type`, adds it to the front, and selects it. Returns its id. */
-export function addElement(type: ElementType): Result<string> {
-  const projectStore = useProjectStore.getState()
-  const element = createElement(projectStore.project, type)
-
-  const added = projectStore.addElement(element)
-  if (!added.ok) return added
-
-  useEditorStore.getState().setSelectedElementId(element.id)
-  return ok(element.id)
-}
-
-/** Changes properties of one element. The patch is validated; bad values are rejected. */
-export function updateElement(id: string, patch: unknown): Result<void> {
-  return useProjectStore.getState().updateElement(id, patch)
-}
-
-/** Selects an element, or clears the selection with `null`. */
-export function selectElement(id: string | null): Result<void> {
-  if (id !== null && !findElement(useProjectStore.getState().project, id)) {
-    return fail(`Element "${id}" not found`)
-  }
-  useEditorStore.getState().setSelectedElementId(id)
-  return ok(undefined)
-}
-
-/** Deletes an element. If it was selected, the selection is cleared too. */
-export function deleteElement(id: string): Result<void> {
-  const removed = useProjectStore.getState().removeElement(id)
-  if (!removed.ok) return removed
-
-  const editor = useEditorStore.getState()
-  if (editor.selectedElementId === id) editor.setSelectedElementId(null)
-  return ok(undefined)
-}
-
-export function deleteSelectedElement(): Result<void> {
-  const { selectedElementId } = useEditorStore.getState()
-  if (selectedElementId === null) return fail('No element is selected')
-  return deleteElement(selectedElementId)
-}
+export const { addElement, updateElement, selectElement, deleteElement, deleteSelectedElement } = appSession.commands

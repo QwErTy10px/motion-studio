@@ -2,7 +2,7 @@
 
 Written for: developers (and the future AI/MCP tooling authors) who need to know exactly what a Motion Studio project contains and which values are valid.
 
-Source of truth in code: [`src/domain/types.ts`](../src/domain/types.ts) (shapes and conventions) and [`src/domain/schema.ts`](../src/domain/schema.ts) (runtime validation and limits). If this document and the code disagree, the code wins and this document has a bug. A unit test (`src/domain/dataModelDoc.test.ts`) checks that the JSON example below is accepted by the real schema.
+Source of truth in code: [`src/domain/types.ts`](../src/domain/types.ts) (shapes and conventions), [`src/domain/schema.ts`](../src/domain/schema.ts) (runtime validation and limits) and [`src/domain/projectValidation.ts`](../src/domain/projectValidation.ts) (rules that compare fields). If this document and the code disagree, the code wins and this document has a bug. A unit test (`src/domain/dataModelDoc.test.ts`) checks that the JSON example below is accepted by the real schema and that the limits stated here match `LIMITS`.
 
 ## 1. Shape
 
@@ -75,6 +75,7 @@ These are fixed now so that animation, export and AI tools later all mean the sa
 | Colours | `#rrggbb` (6 hex digits, either case) or the word `transparent`. No named colours, no `#rgb`, no alpha. |
 | IDs | `crypto.randomUUID()`. Never change, never reused. Elements are always referenced by id, never by array index. |
 | Layer names | `"<Type> <n>"` where `n` is one more than the highest existing number for that type (so deleting `Rectangle 1` and adding one again never creates a duplicate). Names are labels only and are not required to be unique. |
+| Names and spaces | Surrounding spaces are **trimmed**, not rejected: `"  Hero "` is stored as `"Hero"`. What is left must be 1 – 100 characters. |
 
 ## 3. Fields and valid ranges
 
@@ -86,10 +87,10 @@ All limits live in one table, `LIMITS` in `schema.ts`. Change them there only. N
 |---|---|---|
 | `schemaVersion` | literal `1` | Must be exactly `1`. Bumped when the shape changes (see §6). |
 | `id` | string | Non-empty. |
-| `name` | string | Non-empty. |
+| `name` | string | 1 – 100 characters, after trimming surrounding spaces. |
 | `canvas.width`, `canvas.height` | number | 1 – 10 000. Default 960 × 540. |
 | `canvas.backgroundColor` | colour | Default `#1b1e27`. |
-| `elements` | array | Of `CanvasElement`. |
+| `elements` | array | Of `CanvasElement`. **No two elements may share an `id`.** |
 
 ### Element
 
@@ -97,17 +98,17 @@ All limits live in one table, `LIMITS` in `schema.ts`. Change them there only. N
 |---|---|---|
 | `id` | string | Non-empty. |
 | `type` | `'text' \| 'rectangle' \| 'circle' \| 'button'` | |
-| `name` | string | Non-empty. |
+| `name` | string | 1 – 100 characters, after trimming surrounding spaces. |
 | `x`, `y` | number | −10 000 – 10 000. Negative is allowed (an element may sit partly off-canvas). |
 | `width`, `height` | number | 1 – 10 000. |
 | `rotation` | number | −3 600 – 3 600 (ten full turns each way). |
 | `opacity` | number | 0 – 1. |
-| `text` | string, optional | Shown by `text` and `button` elements. |
+| `text` | string | 0 – 500 characters. **Required** on `text` and `button` elements and **forbidden** on `rectangle` and `circle`. Empty text (`""`) is allowed. |
 | `style.backgroundColor` | colour | |
 | `style.color` | colour | Text colour. |
 | `style.borderRadius` | number | 0 – 10 000 px. **Ignored for `circle`**, which always renders fully round (`50 %`). |
 | `style.fontSize` | number | 1 – 1 000 px. |
-| `style.fontWeight` | number | 100 – 900. |
+| `style.fontWeight` | number | 100 – 900, **in steps of 100** (100, 200 … 900). |
 
 All objects are **strict**: an unknown key is an error, not silently dropped.
 
@@ -134,6 +135,7 @@ elementPatchSchema = strictObject({ x, y, width, height, rotation, opacity }).pa
 - Keys not listed are **rejected** (strict). That is how `id` and `type` are protected: they simply cannot appear in a patch.
 - A key present with the value `undefined` is ignored; it does not overwrite the stored value.
 - Invalid patch → `{ ok: false, error }` and the project is returned unchanged.
+- A patch that is valid on its own is **still refused** if the element it would produce is invalid as a whole (for example, a patch can never leave a `rectangle` with `text`). `updateElementInProject` checks the resulting element against the full element schema.
 - Today only geometry and opacity are patchable. `name`, `text` and `style` are **not** yet (see ROADMAP).
 
 ## 5. Validation: where each check lives
@@ -141,27 +143,46 @@ elementPatchSchema = strictObject({ x, y, width, height, rotation, opacity }).pa
 | Check | Where |
 |---|---|
 | Is this value a valid element / project / patch? | Zod schemas in `schema.ts`. Used by the domain operations. |
-| Does this id exist? Is it a duplicate? | `projectOperations.ts` (`updateElementInProject`, `removeElementFromProject`, `addElementToProject`). |
+| Rules that compare fields: unique ids, `text` only where it belongs | `projectValidation.ts` (plain functions), wired into the element and project schemas by `schema.ts`, so one parse checks them all. |
+| Does this id exist? Is it a duplicate? | `projectOperations.ts` (`updateElementInProject`, `removeElementFromProject`, `addElementToProject`) for a single change; the project schema for a whole loaded project. |
+| Is this file (JSON text, saved record, import) a valid project? | `parseProject` / `parseProjectJson` in `projectJson.ts`: the **single gate** for data that did not come from our own code. It migrates, then validates. |
 | Is this text a number? | The UI (`propertyFields.ts`), before the domain is asked. |
 | Is this number in range? | **Only** the domain. The UI never repeats a limit. |
 
-Every operation that can fail returns `Result<T>` = `{ ok: true, value } | { ok: false, error }`. `error` is one short human-readable sentence, suitable for showing to a user or returning to an AI tool.
+Every operation that can fail returns `Result<T>` = `{ ok: true, value } | { ok: false, error }`. `error` is one short human-readable sentence, suitable for showing to a user or returning to an AI tool. For a whole project, the sentence starts with where the problem is, for example `elements[2].width: Width must be at least 1` or `elements[2].id: Duplicate element id "a"`.
 
-### Known gaps in validation (see ROADMAP, technical debt)
+### Rules that compare fields
 
-- `motionProjectSchema` does **not** check that element ids are unique. `addElementToProject` does, but a project loaded from a file would not be checked. Add a refinement before implementing load.
-- The schema does not enforce that `text` exists only on `text` and `button` elements, or that it is present on them. The factory guarantees it today.
-- `fontWeight` accepts any number from 100 to 900, not only multiples of 100.
+A schema for one field cannot express these, so they live in `projectValidation.ts` and apply to every element and project the app accepts:
+
+- **Unique ids.** Every repeat of an id is an error, pointing at the repeated entry (not the first use).
+- **Text only where it belongs.** `text` is required on `text` and `button` and must be absent on `rectangle` and `circle`.
+
+The rules are enforced for loaded files, imports and every change. No project saved by an earlier version exists, so tightening them breaks no one's data.
 
 ## 6. Versioning and migration
 
-`schemaVersion` is the literal `1`. When the shape changes (for example adding animation tracks):
+`schemaVersion` is the literal `1`, and `CURRENT_SCHEMA_VERSION` in `src/domain/migrations.ts` is the one place the app says which version it writes. Nothing has changed shape yet, so there are no migrations; the mechanism is built and tested so the first one is easy.
 
-1. Add `MotionProjectV2` and bump the literal.
-2. Write `migrateV1toV2(project: MotionProjectV1): MotionProjectV2` as a pure function with tests.
-3. On load, parse with a union of known versions, migrate older ones up to the current one, then use only the current type in the rest of the app.
+**What happens when data comes in (`parseProject`):**
 
-Never edit the meaning of an existing field without a version bump.
+1. **Migrate** (`migrateProject`). The file's `schemaVersion` is read first.
+   - Missing or not a whole number ≥ 0 → refused ("Project has no valid schemaVersion").
+   - **Newer** than the app understands → refused with a message that it was made with a newer version of Motion Studio. Nothing is guessed.
+   - Older → upgraded one step at a time (N → N+1 → … → current) by the functions in the `MIGRATIONS` registry. A missing step, or a step that throws, is a clear failure, not a crash.
+2. **Validate** the result with the strict schema (§3 and §5).
+
+**When the shape changes** (for example adding animation tracks):
+
+1. Update the types and schema, and bump `CURRENT_SCHEMA_VERSION` (and the `schemaVersion` literal).
+2. Add `MIGRATIONS[oldVersion] = (data) => newData`: a **pure** function over untrusted plain data (it must not assume the old shape is valid). Do not set `schemaVersion` in it; the runner does. Write tests with a real old-version sample.
+3. Never edit or delete a released migration, and never change the meaning of an existing field without a version bump.
+
+The migration runner works on a private copy of the input, so a migration that edits its input in place cannot damage the caller's data.
+
+### Files
+
+`serializeProject(project)` writes a project as indented JSON text, and `parseProjectJson(text)` reads it back, so a saved or exported project round-trips to an equal one (tested). Invalid JSON, a JSON value that is not a project, unknown keys, a newer version and every rule above are refused with one sentence. Project and element objects are **strict**, so a file with extra keys is rejected rather than silently stripped.
 
 ## 7. What is deliberately not in the data model
 

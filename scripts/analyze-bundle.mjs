@@ -63,10 +63,13 @@ try {
         segments.push({ column, source })
       } else segments.push({ column, source: null })
     }
-    const lineLength = Buffer.byteLength(lines[lineIndex] ?? '')
+    // Source-map columns count UTF-16 code units (JavaScript string indexes), not bytes. So cut each
+    // segment out of the line by those columns and THEN measure it in bytes. Subtracting columns and
+    // calling the result bytes, or mixing a byte length with columns, goes wrong on non-ASCII text.
+    const lineText = lines[lineIndex] ?? ''
     segments.forEach((segment, i) => {
-      const end = i + 1 < segments.length ? segments[i + 1].column : lineLength
-      if (segment.source !== null) bytesBySource[segment.source] += Math.max(0, end - segment.column)
+      const end = i + 1 < segments.length ? segments[i + 1].column : lineText.length
+      if (segment.source !== null) bytesBySource[segment.source] += Buffer.byteLength(lineText.slice(segment.column, end))
     })
   })
 

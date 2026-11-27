@@ -113,6 +113,23 @@ Accepted number formats: `12`, `-3.5`, `.5`, `7.`, `+4`. Rejected: empty, `abc`,
 
 Drag handles are **not** keyboard-operable (a known limitation); the properties panel is the keyboard path for the same edits.
 
+### 4.8 Data integrity (Phase 1.5, Checkpoint 1)
+
+These make the project data trustworthy before it can be saved, imported or changed by tools. None changes what the editor looks like.
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| DI-1 | No two elements in a project share an id. A project that has a repeat is refused, and the message points at the repeated entry. | U `schema`, `projectJson` |
+| DI-2 | `text` exists on text and button elements and on no others. An operation or file that breaks this is refused. | U `projectValidation`, `schema`, `projectOperations`, `projectJson` |
+| DI-3 | Layer and project names have surrounding spaces removed and must then be 1 to 100 characters. Text is at most 500 characters. Font weight is a multiple of 100. | U `schema`, `projectJson` |
+| DI-4 | A change is refused if the element it would produce is invalid, even when the change itself is valid. A refused change leaves the project as it was. | U `projectOperations` |
+| DI-5 | Any project that comes from outside the app (a saved record, a file) is checked in one place before use: old versions are upgraded, newer ones refused, and everything is validated. Failures are one sentence that says where the problem is. | U `projectJson`, `migrations` |
+| DI-6 | A project saved to JSON and read back is equal to the original. | U `projectJson` |
+| DI-7 | Two editor sessions never share a project, a selection or an id, so a test or a server can hold several. | U `session`, `createEditorCommands` |
+| DI-8 | `react-moveable` is pinned to an exact version. | U `uiBoundary` |
+
+The remaining Phase 1.5 behaviour (undo/redo, saving, project management, element editing) gets its own requirement IDs when each checkpoint is built.
+
 ## 5. Non-functional requirements
 
 | Area | Requirement | Status |

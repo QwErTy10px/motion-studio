@@ -17,12 +17,11 @@
  */
 import { useState } from 'react'
 import { selectElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
 import { CanvasElementView } from './CanvasElementView'
 import { shouldClearSelection } from './pointer'
 import { reportFailure } from './reportFailure'
 import { SelectionOverlay } from './SelectionOverlay'
+import { useEditorStore, useProjectStore } from './useStores'
 
 export function CanvasWorkspace() {
   const canvas = useProjectStore((state) => state.project.canvas)
