@@ -1,5 +1,23 @@
 @import 'tailwindcss';
 
+/*
+ * Design tokens. Tailwind 4 turns each --color-* below into utilities
+ * (bg-panel, border-line, text-muted, bg-accent, ...), so the whole UI shares one palette.
+ */
+@theme {
+  --color-app: #0d0f14;
+  --color-panel: #151821;
+  --color-raised: #1c202b;
+  --color-hover: #232836;
+  --color-line: #262b38;
+  --color-ink: #e6e8ee;
+  --color-muted: #8b91a3;
+  --color-faint: #5b6174;
+  --color-accent: #7c83ff;
+  --color-accent-soft: #7c83ff26;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 html,
 body,
 #root {
@@ -8,7 +26,21 @@ body,
 
 body {
   margin: 0;
-  background: #0f1117;
-  color: #e6e8ee;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  background: var(--color-app);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Thin, dark scrollbars so panels look native to the tool. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+/* One consistent keyboard-focus ring across the app. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }

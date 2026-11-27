@@ -74,6 +74,43 @@ Some actions touch both stores. For example, `addElement(type)`:
 
 Putting this sequence in one command means no component has to remember it.
 
+## 3b. UI layer (`src/ui/`, added in Checkpoint 2)
+
+| File | Responsibility |
+|---|---|
+| `EditorLayout.tsx` | Arranges the five regions. Holds no state. |
+| `Toolbar.tsx` | App name, project name, canvas size; disabled Preview and Export placeholders. |
+| `Toolbox.tsx` | One button per element type. Calls `addElement(type)`. |
+| `CanvasWorkspace.tsx` | Scrollable work area and the 960×540 stage. Renders every element from the project store in array order. Pointer-down on empty space calls `selectElement(null)`. |
+| `CanvasElementView.tsx` | Draws one element (`memo`). Pointer-down or Enter/Space calls `selectElement(id)`. |
+| `LayersPanel.tsx` | Lists elements front-first; a row click calls `selectElement(id)`. |
+| `PropertiesPanel.tsx` | Placeholder: shows the selected element's name and type, read-only. Editing comes in Checkpoint 3. |
+| `elementCss.ts` | Pure: `CanvasElement` → CSS (`translate(x, y) rotate(deg)` from `left:0; top:0`). |
+| `layerOrder.ts` | Pure: reverses `elements` for the layers list. |
+| `elementMeta.ts` | Icon and label per element type. |
+| `reportFailure.ts` | Logs a failed `Result` instead of dropping it silently. |
+
+### Selection stays in sync because there is one copy of it
+
+The canvas and the layers panel both read `selectedElementId` from `editorStore` and both change it through the same `selectElement` command. Neither keeps its own copy, so they cannot disagree. The properties placeholder reads the same value.
+
+```
+click element on canvas ─┐
+click row in layers     ─┼─► selectElement(id) ─► editorStore.selectedElementId ─┬─► canvas highlight
+click empty workspace   ─┘   (or null)                                          ├─► layers highlight
+                                                                                 └─► properties summary
+```
+
+### Stacking
+
+`project.elements` is stored back → front. The canvas draws in that order, so later elements paint on top with no z-index. The layers panel shows the reversed list.
+
+### Known limitations
+
+- The stage is shown at 100% (no zoom or fit-to-window). In a window narrower than about 1100 px the workspace scrolls.
+- Elements outside the 0–960 / 0–540 area are not clipped.
+- Failed commands are logged to the console only. There is no notification UI yet.
+
 ## 4. Data flow
 
 ### Example: adding a rectangle (Checkpoint 2 will wire this to a button)
@@ -161,11 +198,14 @@ If a future version of `react-moveable` changes this option's behaviour, resizes
 | `domain/projectOperations.test.ts` | Add, update, remove, duplicate ids, immutability. |
 | `domain/domainBoundary.test.ts` | Import and browser-global rules for `src/domain/`. |
 | `state/editorCommands.test.ts` | Commands across both stores. |
+| `ui/elementCss.test.ts` | Element → CSS: transform order, circle rounding, label alignment, no mutation. |
+| `ui/layerOrder.test.ts` | Front-first ordering, no mutation. |
+| `ui/editorFlow.test.ts` | Toolbox → canvas → layers flows and selection sync, through the real stores and commands. |
+| `ui/uiBoundary.test.ts` | UI files hold no state logic (import and call rules). |
 
-Current result (from the Checkpoint 1 run): `npm test` 56 of 56 pass.
+Component rendering has no unit tests (no DOM test library is installed, by design). It is checked in a real browser: see the Checkpoint 2 report.
 
 ## 8. Planned additions (not yet built)
 
-- **Checkpoint 2:** `src/ui/` with the editor layout, toolbar, toolbox, canvas, layers panel.
 - **Checkpoint 3:** properties panel, `SelectionOverlay` (react-moveable), delete shortcut. Spike removed.
 - **Later phases:** playback, keyframes, AI, MCP, auth, backend, code export. Not in Phase 1.

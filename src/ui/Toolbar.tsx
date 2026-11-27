@@ -1,0 +1,58 @@
+/**
+ * Top toolbar: app identity, project name and canvas size on the left,
+ * and the Preview / Export placeholders on the right.
+ *
+ * Preview and Export are intentionally DISABLED: playback and code export are
+ * not part of Phase 1. They are shown so the layout is final.
+ */
+import { Clapperboard, Download, Play } from 'lucide-react'
+import { useProjectStore } from '../state/projectStore'
+
+const COMING_LATER = 'Coming in a later phase'
+
+export function Toolbar() {
+  const projectName = useProjectStore((state) => state.project.name)
+  const canvasWidth = useProjectStore((state) => state.project.canvas.width)
+  const canvasHeight = useProjectStore((state) => state.project.canvas.height)
+
+  return (
+    <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-3">
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className="flex size-7 items-center justify-center rounded-md bg-accent text-app">
+            <Clapperboard size={16} strokeWidth={2.25} aria-hidden="true" />
+          </span>
+          <span className="text-[13px] font-semibold tracking-tight">Motion Studio</span>
+        </div>
+        <span className="h-5 w-px bg-line" aria-hidden="true" />
+        <span className="text-[13px] text-muted" data-testid="project-name">
+          {projectName}
+        </span>
+        <span className="rounded bg-raised px-1.5 py-0.5 text-[11px] tabular-nums text-faint">
+          {canvasWidth} × {canvasHeight}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled
+          title={COMING_LATER}
+          className="flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[12px] font-medium text-faint disabled:cursor-not-allowed"
+        >
+          <Play size={14} aria-hidden="true" />
+          Preview
+        </button>
+        <button
+          type="button"
+          disabled
+          title={COMING_LATER}
+          className="flex h-8 items-center gap-1.5 rounded-md bg-raised px-3 text-[12px] font-medium text-faint disabled:cursor-not-allowed"
+        >
+          <Download size={14} aria-hidden="true" />
+          Export
+        </button>
+      </div>
+    </header>
+  )
+}

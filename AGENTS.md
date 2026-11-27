@@ -63,7 +63,7 @@ Windows note: run `npm test` from **PowerShell**. Under the Git Bash shell, Vite
 src/
   domain/      Pure business logic and data model. No UI, no state library.
   state/       Zustand stores and the editor commands that act on them.
-  ui/          React components (to be added in Checkpoint 2). Renders state, dispatches commands.
+  ui/          React components. Renders state, dispatches commands. Rules enforced by src/ui/uiBoundary.test.ts.
   testing/     Test helpers only. Never imported by app code.
 spikes/        THROWAWAY experiments. Delete once replaced (see §8).
 docs/          Human-readable documentation.
@@ -76,6 +76,8 @@ docs/          Human-readable documentation.
 2. `src/state/` may import `src/domain/` and `zustand`. It must not import React or UI components.
 3. `src/ui/` may import everything above, plus React and react-moveable. Nothing imports from `src/ui/`.
 4. **React components never modify project data directly.** They read from stores and call functions in `src/state/editorCommands.ts`.
+   - Enforced by `src/ui/uiBoundary.test.ts`: UI files may not import `immer`, `zod`, `domain/schema` or `domain/elementFactory`, may not call the domain mutation functions, and may not call `getState`/`setState`, `setSelectedElementId` or the store actions (`.addElement`, `.updateElement`, `.removeElement`).
+   - Display-only helpers (e.g. `elementCss`, `layerOrder`) are pure functions in `src/ui/` with unit tests.
 
 The reason for rule 1: the same domain code must later run in a backend or an MCP server, which have no React or browser.
 
