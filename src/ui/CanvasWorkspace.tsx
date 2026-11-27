@@ -20,6 +20,7 @@ import { selectElement } from '../state/editorCommands'
 import { useEditorStore } from '../state/editorStore'
 import { useProjectStore } from '../state/projectStore'
 import { CanvasElementView } from './CanvasElementView'
+import { shouldClearSelection } from './pointer'
 import { reportFailure } from './reportFailure'
 import { SelectionOverlay } from './SelectionOverlay'
 
@@ -35,7 +36,17 @@ export function CanvasWorkspace() {
   return (
     <main
       data-testid="canvas-workspace"
-      onPointerDown={() => reportFailure(selectElement(null))}
+      onPointerDown={(event) => {
+        const box = event.currentTarget.getBoundingClientRect()
+        const press = {
+          button: event.button,
+          x: event.clientX - box.left,
+          y: event.clientY - box.top,
+          contentWidth: event.currentTarget.clientWidth,
+          contentHeight: event.currentTarget.clientHeight,
+        }
+        if (shouldClearSelection(press)) reportFailure(selectElement(null))
+      }}
       className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-app"
       style={{
         // A subtle dot grid, drawn with CSS so there is no image to load.

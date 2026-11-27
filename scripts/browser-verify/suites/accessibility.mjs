@@ -1,0 +1,184 @@
+/**
+ * Accessibility basics: landmarks and headings, accessible names, keyboard reachability,
+ * visible focus, keyboard activation, and a colour-contrast audit of every visible piece of UI text.
+ *
+ * This is an automated check of the things a script can verify. It does not replace testing with a
+ * screen reader; see docs/ROADMAP.md.
+ */
+import { addElement, canvasEl, setProp } from '../lib.mjs'
+
+export const title = 'Accessibility: structure, keyboard, focus and contrast'
+
+/**
+ * Runs in the page. Returns every visible text element OUTSIDE the canvas stage (stage content is
+ * the user's own design, not app UI) whose contrast against its real, composited background is below 4.5:1.
+ */
+function auditContrast() {
+  const parse = (value) => {
+    const m = /^rgba?\(([^)]+)\)$/.exec(value.trim())
+    if (!m) return null
+    const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number)
+    return { r, g, b, a }
+  }
+  const over = (top, bottom) => {
+    const a = top.a + bottom.a * (1 - top.a)
+    if (a === 0) return { r: 0, g: 0, b: 0, a: 0 }
+    const mix = (t, b2) => (t * top.a + b2 * bottom.a * (1 - top.a)) / a
+    return { r: mix(top.r, bottom.r), g: mix(top.g, bottom.g), b: mix(top.b, bottom.b), a }
+  }
+  const luminance = ({ r, g, b }) => {
+    const [x, y, z] = [r, g, b].map((v) => {
+      const s = v / 255
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z
+  }
+  const background = (el) => {
+    const chain = []
+    for (let n = el; n; n = n.parentElement) chain.unshift(n)
+    let colour = { r: 13, g: 15, b: 20, a: 1 }
+    for (const n of chain) {
+      const bg = parse(getComputedStyle(n).backgroundColor)
+      if (bg === null) return null // a colour format this audit cannot read
+      colour = over(bg, colour)
+    }
+    return colour
+  }
+
+  const offenders = []
+  const unreadable = []
+  let examined = 0
+  const stage = document.querySelector('[data-testid="canvas-stage"]')
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  const seen = new Set()
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement
+    if (!el || seen.has(el) || !node.textContent.trim()) continue
+    seen.add(el)
+    if (stage?.contains(el) && el !== stage.querySelector('p')) continue // user content on the canvas
+    if (el.closest('[disabled]') || el.closest('script,style')) continue
+    const rects = el.getClientRects()
+    if (rects.length === 0 || getComputedStyle(el).visibility === 'hidden') continue
+    const fg = parse(getComputedStyle(el).color)
+    const bg = background(el)
+    if (!fg || !bg) {
+      unreadable.push(el.textContent.trim().slice(0, 30))
+      continue
+    }
+    examined++
+    const blended = over(fg, bg)
+    const [hi, lo] = [luminance(blended), luminance(bg)].sort((p, q) => q - p)
+    const ratio = (hi + 0.05) / (lo + 0.05)
+    if (ratio < 4.5) offenders.push(`"${el.textContent.trim().slice(0, 40)}" ${ratio.toFixed(2)}:1`)
+  }
+  return { examined, offenders, unreadable }
+}
+
+/** Runs in the page: elements that can be operated but have no accessible name. */
+function unnamedControls() {
+  const bad = []
+  for (const el of document.querySelectorAll('button, input, select, textarea, [role="button"]')) {
+    if (el.closest('.moveable-control-box')) continue // Moveable's decorative drag handles (see docs)
+    const name =
+      el.getAttribute('aria-label') ||
+      el.getAttribute('aria-labelledby') ||
+      (el.labels && el.labels.length > 0 ? el.labels[0].textContent : '') ||
+      el.textContent
+    if (!name || !name.trim()) bad.push(el.outerHTML.slice(0, 80))
+  }
+  return bad
+}
+
+export async function run({ open, shot, check }) {
+  const page = await open()
+
+  // ── Structure ─────────────────────────────────────────────────────────
+  const structure = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    title: document.title,
+    h1: document.querySelectorAll('h1').length,
+    banner: document.querySelectorAll('header').length,
+    main: document.querySelectorAll('main').length,
+    nav: [...document.querySelectorAll('nav')].every((n) => n.getAttribute('aria-label')),
+    asideLabelled: [...document.querySelectorAll('aside')].every((n) => n.getAttribute('aria-label')),
+    sectionsLabelled: [...document.querySelectorAll('section')].every((n) => n.getAttribute('aria-label')),
+  }))
+  check('page has a language and a title', structure.lang === 'en' && structure.title.length > 0, JSON.stringify(structure))
+  check('exactly one h1, one banner and one main landmark', structure.h1 === 1 && structure.banner === 1 && structure.main === 1, JSON.stringify(structure))
+  check('every nav, aside and section has an accessible label', structure.nav && structure.asideLabelled && structure.sectionsLabelled, JSON.stringify(structure))
+
+  // ── Contrast: empty editor ────────────────────────────────────────────
+  let audit = await page.evaluate(auditContrast)
+  check(`contrast, empty editor: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+
+  // ── Build a typical state ─────────────────────────────────────────────
+  const rect = await addElement(page, 'rectangle')
+  const circle = await addElement(page, 'circle')
+  await addElement(page, 'text')
+  await page.locator('[data-testid^="layer-"]', { hasText: rect }).click()
+  audit = await page.evaluate(auditContrast)
+  check(`contrast, with elements and a selection: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+  await page.getByTestId('prop-x').fill('abc')
+  await page.waitForTimeout(300)
+  audit = await page.evaluate(auditContrast)
+  check(`contrast, with a validation error showing: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+  await page.getByTestId('prop-x').press('Escape')
+
+  // ── Accessible names ──────────────────────────────────────────────────
+  const unnamed = await page.evaluate(unnamedControls)
+  check('every button and input has an accessible name', unnamed.length === 0, unnamed.join('\n'))
+
+  // ── Keyboard reachability and focus visibility ────────────────────────
+  await page.locator('body').click({ position: { x: 5, y: 5 } }) // park focus at the page
+  await page.evaluate(() => document.activeElement?.blur())
+  const visited = []
+  const withoutIndicator = []
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    const info = await page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const cs = getComputedStyle(el)
+      const hasOutline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0
+      const hasShadow = cs.boxShadow !== 'none'
+      return {
+        id: el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.tagName,
+        visible: hasOutline || hasShadow,
+        focusVisible: el.matches(':focus-visible'),
+      }
+    })
+    if (!info) break
+    if (visited.includes(info.id)) break // wrapped around
+    visited.push(info.id)
+    if (!info.visible) withoutIndicator.push(info.id)
+  }
+  const expected = ['toolbox-text', 'toolbox-rectangle', 'toolbox-circle', 'toolbox-button', 'prop-x', 'prop-y', 'prop-width', 'prop-height', 'prop-rotation', 'prop-opacity', 'delete-element']
+  const missing = expected.filter((id) => !visited.includes(id))
+  check('Tab reaches the toolbox, every canvas element, every layer row, every property field and Delete', missing.length === 0 && visited.filter((id) => id.startsWith('canvas-element-')).length === 3 && visited.filter((id) => id.startsWith('layer-')).length === 3, `visited=${JSON.stringify(visited)} missing=${JSON.stringify(missing)}`)
+  check('the first thing Tab reaches is the toolbox (logical order)', visited[0] === 'toolbox-text', visited[0])
+  check('every keyboard-focused control shows a visible focus indicator', withoutIndicator.length === 0, JSON.stringify(withoutIndicator))
+  check('Moveable handles are not in the tab order (keyboard users use the properties panel instead)', !visited.some((id) => id.includes('moveable')))
+
+  // ── Keyboard activation ───────────────────────────────────────────────
+  await canvasEl(page, circle).focus()
+  await page.keyboard.press('Space')
+  check('Space selects a focused canvas element', (await canvasEl(page, circle).getAttribute('data-selected')) === 'true')
+  await canvasEl(page, rect).focus()
+  await page.keyboard.press('Enter')
+  check('Enter selects a focused canvas element', (await canvasEl(page, rect).getAttribute('data-selected')) === 'true')
+
+  await page.getByTestId('toolbox-button').focus()
+  await page.keyboard.press('Enter')
+  check('Enter on a toolbox button adds an element', (await page.locator('[data-testid^="canvas-element-"]').count()) === 4)
+  await page.getByTestId('toolbox-circle').focus()
+  await page.keyboard.press('Space')
+  check('Space on a toolbox button adds an element', (await page.locator('[data-testid^="canvas-element-"]').count()) === 5)
+
+  // A complete keyboard-only edit: change a value and delete, without the mouse.
+  await setProp(page, 'width', '321')
+  await page.getByTestId('delete-element').focus()
+  await page.keyboard.press('Enter')
+  check('the whole edit-and-delete flow works from the keyboard', (await page.locator('[data-testid^="canvas-element-"]').count()) === 4)
+  await shot(page, 'cp4-keyboard-focus')
+  await page.close()
+}

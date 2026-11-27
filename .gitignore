@@ -9,3 +9,24 @@ Thumbs.db
 
 # Browser verification output (screenshots)
 scripts/browser-verify/output/
+
+# Test, build and tool caches / generated output
+.vitest/
+*.tsbuildinfo
+.eslintcache
+.cache/
+.parcel-cache/
+.turbo/
+.idea/
+npm-debug.log*
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+.npmrc

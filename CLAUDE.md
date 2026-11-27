@@ -8,7 +8,7 @@ The shared project guidance (scope, architecture, dependency rules, data convent
 
 1. **Checkpoints.** Work in the checkpoints the user defines. Stop at the end of each one, report, and wait for approval before the next. Do not start the next checkpoint on your own.
 2. **No commits without approval.** Do not run `git commit`, `git add` for commits, or `git push` unless the user has approved that specific commit in this conversation. Approval of one commit does not cover later ones.
-3. **Stay in scope.** Phase 1 only (see `AGENTS.md` §1). If a request would add out-of-scope features, say so and ask.
+3. **Stay in scope.** Work only within the approved scope (Phase 1 today; see `AGENTS.md` §1 and the Phase 2 proposals in `docs/ROADMAP.md`, which are **not** approved). If a request would add out-of-scope features, say so and ask.
 4. **Don't change working domain logic** unless a real bug is found. If you change it, say what the bug was and why the change is needed.
 5. **Use the commands.** UI code calls `src/state/editorCommands.ts`. It must not duplicate state logic or write to the stores directly.
 6. **Report real results.** Paste or summarise actual test, lint and build output. Never state a result that wasn't run.
@@ -16,3 +16,4 @@ The shared project guidance (scope, architecture, dependency rules, data convent
 8. **Dependencies.** Check versions and peer dependencies before installing. Ask before forcing an install or ignoring a peer conflict.
 9. **Throwaway code.** Experiments and spikes are temporary. Put them in a `spikes/` folder and remove them only at the checkpoint the user specifies. (The Moveable spike was removed in Checkpoint 3.)
 10. **Browser checks.** For `src/ui/` changes, run `npm run verify:browser` from PowerShell and report the real result. Browser tests found real bugs that unit tests could not (for example handles drawn at the wrong position).
+11. **Docs.** Update `README.md` and the files in `docs/` when behaviour, data or architecture changes. List new limitations and debt in `docs/ROADMAP.md`.

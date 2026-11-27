@@ -9,7 +9,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",
-    "verify:browser": "node scripts/browser-verify/run.mjs"
+    "verify:browser": "node scripts/browser-verify/run.mjs",
+    "perf:browser": "node scripts/browser-verify/perf-report.mjs",
+    "analyze:bundle": "node scripts/analyze-bundle.mjs",
+    "screenshots": "node scripts/browser-verify/run.mjs screenshots"
   },
   "type": "module",
   "private": true,

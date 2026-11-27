@@ -141,6 +141,29 @@ export async function run({ open, shot, check }) {
   await dragFrom(page, nw, { x: nw.x + 400, y: nw.y + 300 })
   const squashed = await readElement(page, name)
   check('dragging a handle past the opposite side keeps a valid size (≥ 1px, no NaN)', noNaN(squashed) && squashed.w >= 1 && squashed.h >= 1, JSON.stringify(squashed))
+  {
+    // The store may reject some of those updates (size below 1px). Moveable has still moved its own
+    // handles, so the handles must be re-synced to the element when the gesture ends.
+    const north = await handleCenter(page, 'n')
+    const south = await handleCenter(page, 's')
+    const middle = { x: (north.x + south.x) / 2, y: (north.y + south.y) / 2 }
+    check('after a rejected resize, the handles are back on the element', dist(middle, pointOf(squashed, so, 0, 0)) <= 2, `handles centre ${JSON.stringify(middle)} vs element ${JSON.stringify(pointOf(squashed, so, 0, 0))}`)
+
+    for (const angle of [0, 40]) {
+      await reset(page, { r: angle })
+      const se = await handleCenter(page, 'se')
+      await dragFrom(page, se, { x: se.x - 900, y: se.y - 600 }, 30) // far past the opposite corner
+      const after = await readElement(page, name)
+      const n = await handleCenter(page, 'n')
+      const s = await handleCenter(page, 's')
+      const mid = { x: (n.x + s.x) / 2, y: (n.y + s.y) / 2 }
+      check(
+        `at ${angle}°, dragging a corner far past the opposite one leaves a valid element with handles on it`,
+        noNaN(after) && after.w >= 1 && after.h >= 1 && dist(mid, pointOf(after, so, 0, 0)) <= 2,
+        `element ${JSON.stringify(after)}, handles centre ${JSON.stringify(mid)}`,
+      )
+    }
+  }
 
   // ── ROTATE ────────────────────────────────────────────────────────────
   for (const start of [0, 45, 100, -30]) {

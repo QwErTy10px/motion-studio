@@ -1,0 +1,141 @@
+# Product specification: Motion Studio, Phase 1
+
+Written for: the project owner and anyone deciding what Phase 2 should be. It describes what the product does today, how it should behave, and how each behaviour is verified.
+
+## 1. Vision
+
+Motion Studio is a browser-based tool for making motion graphics: arrange elements on a canvas, then animate them. The long-term goal is that a person, a script or an AI assistant can all build the same project through the same validated operations.
+
+Phase 1 delivers the **static editor**: everything needed to build a layout, with a data model and architecture ready for animation.
+
+## 2. Users
+
+| User | Needs from Phase 1 |
+|---|---|
+| Designer / learner (primary) | Add shapes and text, place them precisely, see results instantly, never lose work to a bad input |
+| Keyboard-only or low-vision user | Every function except free dragging available by keyboard, visible focus, readable text |
+| Future AI assistant / script (not yet built) | A data model and operations that validate input and explain errors in one sentence |
+
+## 3. Scope
+
+### In scope (built)
+
+- Four element types: text, rectangle, circle, button.
+- Canvas 960 × 540 px.
+- Selection, deselection, layers list.
+- Move, resize, rotate by handles.
+- Properties panel for X, Y, width, height, rotation, opacity, with validation.
+- Delete (button and keyboard).
+- Disabled Preview and Export buttons and a timeline placeholder.
+
+### Out of scope (not built, do not start without a decision)
+
+Playback, timeline, keyframes and animation engine · undo/redo · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · editing text content, names or colours · mobile layout.
+
+## 4. Functional requirements
+
+Each requirement has an ID so tests and the roadmap can refer to it. "Verified by" names the suite (U = unit test file, B = browser suite).
+
+### 4.1 Elements
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| EL-1 | The toolbox offers Text, Rectangle, Circle and Button. Clicking one adds an element of that type at the **front**, centred on the canvas and offset slightly from existing ones, and selects it. | U `editorCommands`, `elementFactory`; B `layout-selection` |
+| EL-2 | Each element has a unique, permanent id and a layer name such as "Rectangle 2". A deleted number is never reused in a way that creates a duplicate name. | U `elementFactory`, `projectOperations` |
+| EL-3 | A circle is always drawn fully round. A text or button shows its label. | U `elementCss`; B `layout-selection` |
+| EL-4 | Elements are drawn in array order: later elements paint on top. | U `editorFlow`; B `layout-selection` |
+| EL-5 | Content outside the canvas is clipped at the canvas edge. | B `transforms` |
+
+### 4.2 Selection
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| SEL-1 | At most one element is selected. Clicking an element on the canvas, or its row in the layers list, selects it. | U `editorFlow`; B `layout-selection` |
+| SEL-2 | The canvas, layers panel, properties panel and drag handles always show the same selection. | B `layout-selection`, `transforms` |
+| SEL-3 | A primary-button click on empty canvas clears the selection. Right-clicks and presses on a scrollbar do **not**. | U `pointer`; B `layout-selection`, `robustness` |
+| SEL-4 | Selecting does not change the project. Selecting an id that does not exist is refused. | U `editorCommands`, `editorFlow` |
+| SEL-5 | A focused canvas element or layer row can be selected with Enter or Space. | B `accessibility` |
+
+### 4.3 Direct manipulation
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| DM-1 | A selected element shows 8 resize handles and a rotation handle. Handles are drawn outside the canvas clipping, so they stay visible. | B `transforms` |
+| DM-2 | Dragging the element moves it exactly as far as the mouse moved, at any rotation. | B `transforms`, `robustness` |
+| DM-3 | Resizing with any handle keeps the **opposite side fixed on screen** and makes the dragged side follow the mouse, at any rotation. | B `transforms` |
+| DM-4 | Rotating changes the angle by the angle the mouse sweeps around the element's centre. | B `transforms` |
+| DM-5 | Repeated gestures do not drift: moving out and back, or growing and shrinking, returns to the start. | B `transforms` |
+| DM-6 | A gesture can never leave the element invalid (size below 1 px, NaN). Out-of-range steps are ignored and the handles stay on the element. | B `transforms` |
+| DM-7 | Handles stay on the element after scrolling the workspace or resizing the window. | B `robustness` |
+
+### 4.4 Properties panel
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| PR-1 | Shows X, Y, Width, Height, Rotation (degrees) and Opacity (percent) of the selected element, and its name and type. | B `properties` |
+| PR-2 | A valid number is applied immediately while typing. Handles and canvas follow. | B `properties` |
+| PR-3 | An invalid entry is **not applied**. The field is marked invalid and a message says why ("X must be a number", "Width must be at least 1", "Opacity must be between 0 and 100%"). | U `propertyFields`; B `properties` |
+| PR-4 | Leaving a field, or pressing Escape, discards the draft and shows the stored value. Enter commits and leaves. | B `properties` |
+| PR-5 | While typing, the text is never rewritten (typing `12.` stays `12.`). | B `properties` |
+| PR-6 | Gestures update the numbers live, and changing selection discards any half-typed value. | B `properties`, `transforms` |
+| PR-7 | Opacity is shown as 0–100 % and stored as 0–1. | U `propertyFields` |
+| PR-8 | Limits are never duplicated in the UI. The domain decides what is in range. | U `propertyFields`, `uiBoundary` |
+
+Accepted number formats: `12`, `-3.5`, `.5`, `7.`, `+4`. Rejected: empty, `abc`, `1e3`, `0x10`, `1,5`, `Infinity`.
+
+### 4.5 Deleting
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| DEL-1 | The *Delete element* button removes the selected element and clears the selection. | B `deletion` |
+| DEL-2 | Delete or Backspace removes the selected element when focus is **not** in a text field. | U `shortcuts`; B `deletion` |
+| DEL-3 | In a field, Delete and Backspace only edit the text, even if the field becomes empty. | B `deletion` |
+| DEL-4 | Ctrl, Alt or Meta combinations, key repeat and IME composition never delete. With nothing selected the key does nothing. | U `shortcuts`; B `deletion` |
+
+### 4.6 Layout and placeholders
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| LY-1 | The editor fills the window with **no page scrolling**: toolbar on top, toolbox left, workspace centre, layers and properties right, timeline placeholder bottom. At 1440×900, 1280×720 and 1100×700. | B `layout-selection` |
+| LY-2 | If the window is smaller than the canvas plus margins, the workspace scrolls inside itself. | B `layout-selection`, `robustness` |
+| LY-3 | Preview and Export are visible but disabled. The timeline is a labelled placeholder. | B `layout-selection` |
+| LY-4 | The layers list scrolls when long, and the properties panel stays visible. | B `layout-selection` |
+
+### 4.7 Accessibility and visual design
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| AX-1 | One `h1`, one `main`, labelled landmarks, language and title set. | B `accessibility` |
+| AX-2 | Every button and input has an accessible name. | B `accessibility` |
+| AX-3 | The toolbox, canvas elements, layer rows, property fields and Delete are reachable with Tab in a logical order, each with a visible focus indicator. | B `accessibility` |
+| AX-4 | All UI text has at least 4.5:1 contrast (WCAG AA) in the empty, selected and error states. | B `accessibility`, `layout-selection` |
+| AX-5 | Dark, professional look in the style of modern design and animation tools. | Screenshots in `docs/images/` |
+
+Drag handles are **not** keyboard-operable (a known limitation); the properties panel is the keyboard path for the same edits.
+
+## 5. Non-functional requirements
+
+| Area | Requirement | Status |
+|---|---|---|
+| Correctness | Invalid input never changes the project. | Verified |
+| Architecture | UI contains no state logic; domain has no UI dependencies. | Enforced by tests |
+| Performance | Dragging stays well inside a 16 ms frame budget for typical sizes. | 4–8 ms per mouse move at 24–300 elements (production build, this machine). See ARCHITECTURE §10 |
+| Browser support | Current Chromium-based browsers. | Tested in Edge only |
+| Size | Initial bundle under a few hundred kB gzip. | 178 kB gzip; Vite warns at 500 kB minified |
+
+## 6. Acceptance for Phase 1
+
+Phase 1 is accepted when all of these hold (they are what `npm run typecheck`, `lint`, `test`, `build` and `verify:browser` check):
+
+1. Every requirement above has a passing check.
+2. `docs/` describes the code as it is.
+3. Known limitations and technical debt are written down (ROADMAP).
+4. No out-of-scope feature was built.
+
+## 7. Open product questions for Phase 2
+
+- Should undo/redo come **before** animation? (Recommended: yes. Animation multiplies the number of edits, and gestures need a clear start and end first.)
+- Is a project saved in the browser (local storage / file) or on a server? This decides whether a backend is needed at all.
+- Which animatable properties first: position, rotation, opacity only (what exists), or also size and colour?
+- What easing and timing model: simple per-keyframe easing curves, or a library (GSAP)? The data conventions already follow GSAP's transform order.
+- Who edits text, names and colours, and when? They are in the data model but not editable.

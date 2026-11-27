@@ -4,7 +4,14 @@ import { addElement, updateElement } from '../state/editorCommands'
 import { useEditorStore } from '../state/editorStore'
 import { useProjectStore } from '../state/projectStore'
 import { unwrap } from '../testing/unwrap'
-import { commitFieldText, getField, parseNumberText, PROPERTY_FIELDS } from './propertyFields'
+import { commitFieldText, parseNumberText, PROPERTY_FIELDS, type PropertyField } from './propertyFields'
+
+/** Test helper: looks a field up by key. */
+function getField(key: PropertyField['key']): PropertyField {
+  const field = PROPERTY_FIELDS.find((candidate) => candidate.key === key)
+  if (!field) throw new Error(`Unknown property field "${key}"`)
+  return field
+}
 
 describe('parseNumberText', () => {
   it.each(['0', '12', '-3.5', '.5', '7.', '+4', '  42  ', '-0', '10000'])('accepts %j', (text) => {

@@ -8,20 +8,15 @@
  * typing a number changes the store, which moves the element and its handles.
  */
 import { Trash2 } from 'lucide-react'
-import { findElement } from '../domain/projectOperations'
 import { deleteElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
 import { ELEMENT_META } from './elementMeta'
 import { PropertyInput } from './PropertyInput'
 import { PROPERTY_FIELDS } from './propertyFields'
 import { reportFailure } from './reportFailure'
+import { useSelectedElement } from './useSelectedElement'
 
 export function PropertiesPanel() {
-  const selectedId = useEditorStore((state) => state.selectedElementId)
-  const selected = useProjectStore((state) =>
-    selectedId === null ? undefined : findElement(state.project, selectedId),
-  )
+  const selected = useSelectedElement()
 
   return (
     <section aria-label="Properties" className="flex shrink-0 flex-col" data-testid="properties-panel">

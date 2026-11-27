@@ -13,7 +13,7 @@
  */
 import { fail, type Result } from '../domain/result'
 
-export type PropertyKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'
+type PropertyKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'
 
 export interface PropertyField {
   key: PropertyKey
@@ -55,13 +55,6 @@ export const PROPERTY_FIELDS: readonly PropertyField[] = [
     rejectionMessage: 'Opacity must be between 0 and 100%',
   },
 ]
-
-/** Looks a field up by key. */
-export function getField(key: PropertyKey): PropertyField {
-  const field = PROPERTY_FIELDS.find((candidate) => candidate.key === key)
-  if (!field) throw new Error(`Unknown property field "${key}"`)
-  return field
-}
 
 /** Accepts "12", "-3.5", ".5", "7." and "+4". Rejects "", "abc", "1e3", "0x10", "1,5", "Infinity". */
 const NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)$/

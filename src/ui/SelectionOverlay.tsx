@@ -16,11 +16,9 @@
  */
 import { useLayoutEffect, useRef, type PointerEvent } from 'react'
 import Moveable from 'react-moveable'
-import { findElement } from '../domain/projectOperations'
 import { updateElement } from '../state/editorCommands'
-import { useEditorStore } from '../state/editorStore'
-import { useProjectStore } from '../state/projectStore'
 import { roundGeometryPatch, type GeometryPatch } from './geometry'
+import { useSelectedElement } from './useSelectedElement'
 
 interface Props {
   /**
@@ -31,10 +29,7 @@ interface Props {
 }
 
 export function SelectionOverlay({ container }: Props) {
-  const selectedId = useEditorStore((state) => state.selectedElementId)
-  const element = useProjectStore((state) =>
-    selectedId === null ? undefined : findElement(state.project, selectedId),
-  )
+  const element = useSelectedElement()
 
   // After React applies new geometry (from a gesture OR from the properties panel),
   // tell Moveable to re-measure so the handles follow the element.

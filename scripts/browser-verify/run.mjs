@@ -11,14 +11,18 @@
  *
  * Screenshots are written to scripts/browser-verify/output/ (git-ignored).
  */
-import { readdirSync } from 'node:fs'
+import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createReporter, ensureOutputDir, launchBrowser, OUTPUT_DIR, ROOT, startDevServer } from './lib.mjs'
 
 const filter = process.argv[2]
+// Suites that are not tests (they only produce files) are listed here and run only when asked for by name,
+// so a normal `npm run verify:browser` never rewrites tracked files.
+const OPT_IN = ['screenshots']
 const suiteFiles = readdirSync(join(ROOT, 'scripts', 'browser-verify', 'suites'))
-  .filter((file) => file.endsWith('.mjs') && (!filter || file.includes(filter)))
+  .filter((file) => file.endsWith('.mjs'))
+  .filter((file) => (filter ? file.includes(filter) : !OPT_IN.some((name) => file.includes(name))))
   .sort()
 
 if (suiteFiles.length === 0) {
@@ -51,7 +55,12 @@ try {
       return page
     }
 
-    const shot = (page, name) => page.screenshot({ path: join(OUTPUT_DIR, `${name}.png`) })
+    /** Saves a screenshot to the git-ignored output folder, or to docs/images when `toDocs` is true. */
+    const shot = (page, name, toDocs = false) => {
+      const dir = toDocs ? join(ROOT, 'docs', 'images') : OUTPUT_DIR
+      mkdirSync(dir, { recursive: true })
+      return page.screenshot({ path: join(dir, `${name}.png`) })
+    }
 
     try {
       await suite.run({ open, shot, check: reporter.check })

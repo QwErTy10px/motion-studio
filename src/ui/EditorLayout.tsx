@@ -33,7 +33,7 @@ export function EditorLayout() {
       <div className="flex min-h-0 flex-1">
         <Toolbox />
         <CanvasWorkspace />
-        <aside className="flex min-h-0 w-[280px] shrink-0 flex-col border-l border-line bg-panel">
+        <aside aria-label="Layers and properties" className="flex min-h-0 w-[280px] shrink-0 flex-col border-l border-line bg-panel">
           <LayersPanel />
           <PropertiesPanel />
         </aside>

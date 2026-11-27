@@ -18,13 +18,17 @@ export const OUTPUT_DIR = join(ROOT, 'scripts', 'browser-verify', 'output')
 
 // ───────────────────────── dev server ─────────────────────────
 
-/** Starts `vite` on a fixed port, waits until it answers, and returns { url, stop }. */
-export async function startDevServer(port) {
+/**
+ * Starts `vite` on a fixed port, waits until it answers, and returns { url, stop }.
+ * `command` is `vite` (dev server, the default) or `vite preview` (serves the production build in dist/).
+ */
+export async function startDevServer(port, command = 'dev') {
   const viteBin = join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
   const url = `http://127.0.0.1:${port}/`
   let stderr = ''
+  const args = command === 'preview' ? ['preview'] : []
   // Spawn node directly (not `npm`), so stopping the process stops the server, with no orphan.
-  const child = spawn(process.execPath, [viteBin, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
+  const child = spawn(process.execPath, [viteBin, ...args, '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
     cwd: ROOT,
     stdio: ['ignore', 'ignore', 'pipe'],
   })
@@ -48,7 +52,14 @@ export async function startDevServer(port) {
 
 export async function launchBrowser() {
   const executablePath = process.env.EDGE_PATH
-  return chromium.launch(executablePath ? { executablePath, headless: true } : { channel: 'msedge', headless: true })
+  const options = {
+    headless: true,
+    // Playwright hides scrollbars in headless mode by default. Real users see them, and they take
+    // up space and receive pointer presses, so tests should run with them too.
+    ignoreDefaultArgs: ['--hide-scrollbars'],
+    ...(executablePath ? { executablePath } : { channel: 'msedge' }),
+  }
+  return chromium.launch(options)
 }
 
 // ───────────────────────── reporting ─────────────────────────

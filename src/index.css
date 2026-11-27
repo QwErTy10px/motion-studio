@@ -11,9 +11,13 @@
   --color-hover: #232836;
   --color-line: #262b38;
   --color-ink: #e6e8ee;
-  /* Secondary text. Contrast on the panel colour: muted 8.0:1, faint 5.0:1 (WCAG AA needs 4.5:1). */
+  /*
+   * Secondary text. WCAG AA needs 4.5:1. Muted is 8.0:1 on the panel colour. Faint is 6.1:1 on the
+   * panel and at least 4.95:1 on every background it is drawn on (the tinted selected layer row is
+   * the lightest). The accessibility browser suite audits this on real pages.
+   */
   --color-muted: #a8aec0;
-  --color-faint: #8088a0;
+  --color-faint: #9097ad;
   --color-accent: #7c83ff;
   --color-accent-soft: #7c83ff26;
   --color-danger: #f87171;

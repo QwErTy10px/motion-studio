@@ -84,7 +84,7 @@ Putting this sequence in one command means no component has to remember it.
 | `CanvasWorkspace.tsx` | Scrollable work area. Holds the unclipped **frame**, which holds the clipped **stage** (the 960×540 artboard) and the selection overlay. Renders every element in array order. Pointer-down on empty space calls `selectElement(null)`. |
 | `CanvasElementView.tsx` | Draws one element (`memo`). Pointer-down or Enter/Space calls `selectElement(id)`. |
 | `SelectionOverlay.tsx` | The **only** file that imports `react-moveable`. Draws drag/resize/rotate handles and turns gestures into `updateElement` commands. |
-| `LayersPanel.tsx` | Lists elements front-first; a row click calls `selectElement(id)`. |
+| `LayersPanel.tsx` | Lists elements front-first; a row (`LayerRow`, memoised on primitive props) click calls `selectElement(id)`. |
 | `PropertiesPanel.tsx` | Edits X, Y, width, height, rotation, opacity of the selected element, and deletes it. |
 | `PropertyInput.tsx` | One number field: temporary draft text and error in local state; the real value comes from the store. |
 | `TimelinePlaceholder.tsx` | Reserves space for the future timeline. No behaviour. |
@@ -92,6 +92,8 @@ Putting this sequence in one command means no component has to remember it.
 | `shortcuts.ts` | Pure: the rules for when Delete/Backspace may delete (never while typing). |
 | `useDeleteShortcut.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`. |
 | `geometry.ts` | Pure: rounds gesture numbers to 2 decimals. |
+| `pointer.ts` | Pure: whether a press on the workspace should clear the selection (not on a scrollbar, not a right-click). |
+| `useSelectedElement.ts` | Hook: the selected element (selection from the editor store, data from the project store). |
 | `elementCss.ts` | Pure: `CanvasElement` → CSS (`translate(x, y) rotate(deg)` from `left:0; top:0`). |
 | `layerOrder.ts` | Pure: reverses `elements` for the layers list. |
 | `elementMeta.ts` | Icon and label per element type. |
@@ -158,15 +160,17 @@ A valid value is applied immediately; an invalid one is not applied, and the fie
 
 ### Known limitations
 
+The full list, with technical debt and suggested fixes, is in [ROADMAP.md](ROADMAP.md). The ones that shape this layer:
+
 - The stage is shown at 100% (no zoom or fit-to-window). When the window is smaller than the stage plus its margins, the workspace scrolls inside itself.
-- Gestures write to the store on every mouse move, with no batching. This is fast enough for the current size, but each move is a store update, which matters once undo/redo exists (a whole drag should become one undo step).
+- Gestures write to the store on every mouse move, with no batching (TD-1). That is fast enough, but each move is a store update, which matters once undo/redo exists (a whole drag should become one undo step).
 - Rotation is stored as given (it is not wrapped to ±180°), up to ±3600°. A drag that would exceed a limit is rejected silently.
 - Failed commands from buttons are logged to the console only. There is no notification UI yet.
-- Handles are drawn in the app accent colour and use Moveable's default sizes. There is no snapping, no Shift to keep aspect ratio and no multi-select.
+- Drag handles are pointer-only. There is no snapping, no Shift to keep aspect ratio and no multi-select.
 
 ## 4. Data flow
 
-### Example: adding a rectangle (Checkpoint 2 will wire this to a button)
+### Example: adding a rectangle (toolbox button)
 
 ```
 Toolbox button click
@@ -209,6 +213,13 @@ editorCommands.updateElement(id, { x: 'abc' })
 - **Selectors** (Zustand): components subscribe to a slice and re-render only when it changes.
 - **Stable IDs** (UUID): elements are referenced by id, never by array index, so reordering or deleting never breaks a reference.
 - **Stacking by array order**: index 0 is the back.
+- **Memoisation** (`memo`): a component skips re-rendering when its props are unchanged. It only pays off when the props are stable, which is why `LayerRow` takes primitives and canvas elements rely on Immer keeping unchanged objects identical.
+- **Derived state**: the reversed layer list and the selected element are computed from the stores, never stored a second time.
+- **Controlled inputs with a draft**: a field shows either the stored value or the user's draft text, never both.
+- **Event boundaries**: `stopPropagation` on elements and on the overlay keeps "click on empty canvas" separate from "click on something".
+- **Clipping and stacking contexts** (CSS): `overflow: hidden` on the stage clips elements, while the overlay is a sibling so it is not clipped.
+- **Coordinate spaces**: the data model's canvas space versus page space; Moveable needs its `container` to translate between them.
+- **Accessibility basics**: landmarks, accessible names, focus order, `:focus-visible`, and WCAG contrast ratios.
 
 ## 6. React Moveable and the `checkResizableError={false}` workaround
 
@@ -247,12 +258,17 @@ If a future version of `react-moveable` changes this option's behaviour, resizes
 
 ## 7. Testing
 
+Three layers, because each catches different mistakes.
+
+### Unit tests (`npm test`)
+
 | Test file | What it covers |
 |---|---|
 | `domain/schema.test.ts` | Valid and invalid values, limits, unknown keys rejected. |
 | `domain/elementFactory.test.ts` | Defaults, naming, cascade placement. |
 | `domain/projectOperations.test.ts` | Add, update, remove, duplicate ids, immutability. |
 | `domain/domainBoundary.test.ts` | Import and browser-global rules for `src/domain/`. |
+| `domain/dataModelDoc.test.ts` | The JSON example and limits in `docs/DATA_MODEL.md` match the real schema. |
 | `state/editorCommands.test.ts` | Commands across both stores. |
 | `ui/elementCss.test.ts` | Element → CSS: transform order, circle rounding, label alignment, no mutation. |
 | `ui/layerOrder.test.ts` | Front-first ordering, no mutation. |
@@ -261,26 +277,164 @@ If a future version of `react-moveable` changes this option's behaviour, resizes
 | `ui/geometry.test.ts` | Rounding of gesture values. |
 | `ui/propertyFields.test.ts` | Text parsing, unit conversion, and every invalid-value case against the real store and domain schema. |
 | `ui/shortcuts.test.ts` | When Delete/Backspace may and may not fire. |
+| `ui/pointer.test.ts` | Which presses on the workspace clear the selection (not scrollbars, not right-click). |
 
-Component rendering has no unit tests (no DOM test library is installed, by design). It is checked in a real browser:
+Component rendering has no unit tests (no DOM test library is installed, by design; see TD-11 in the roadmap).
+
+### Browser tests (`npm run verify:browser`)
 
 ```
 npm run verify:browser                  # all suites
 npm run verify:browser -- transforms    # one suite (match on file name)
 ```
 
-The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives the installed Microsoft Edge through `playwright-core` (a dev dependency that downloads no browser), and writes screenshots to `scripts/browser-verify/output/` (git-ignored). Suites live in `scripts/browser-verify/suites/`:
+The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives the installed Microsoft Edge through `playwright-core` (a dev dependency that downloads no browser), and exits non-zero if any check fails. Edge is launched **with scrollbars**, because Playwright hides them by default in headless mode and real users do not. Each suite gets fresh pages, and a final check in every suite fails on any console or page error.
 
 | Suite | Covers |
 |---|---|
-| `layout-selection` | Regions, rendering, selection sync, no page scroll at three window sizes, text contrast. |
+| `layout-selection` | Regions, rendering, selection sync, no page scroll at three window sizes, text contrast on key labels. |
 | `properties` | Valid edits, two-way sync, every invalid-input case, drafts, Escape, selection change. |
 | `deletion` | Delete/Backspace, never while typing, the button, repeated and empty-selection presses. |
-| `transforms` | Move, resize (all 8 handles) and rotate at many angles, repeated gestures, selection changes, clipping. |
+| `transforms` | Move, resize (all 8 handles, grow and shrink) and rotate at many angles, repeated gestures, rejected gestures, selection changes, clipping. Expected values are computed independently from geometry. |
+| `robustness` | A scrolled workspace, window resizing, scrollbar and right-click presses, extreme positions. |
+| `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in three states. |
+| `screenshots` | Not a test. Opt-in (`npm run screenshots`); writes the images in `docs/images/`. |
 
 Environment variables: `VERIFY_PORT` (default 5199), `VERIFY_URL` (use a running server), `EDGE_PATH` (path to `msedge.exe` if Playwright cannot find Edge).
 
-## 8. Planned additions (not yet built)
+The browser tests have found real bugs that no unit test could have: handles drawn offset from the element (missing Moveable `container`), the workspace deselecting on a scrollbar press or right-click, and text slightly under the contrast limit on a selected layer row.
 
-- **Checkpoint 4:** full verification pass, remaining docs (`PRODUCT_SPEC.md`, `DATA_MODEL.md`, `ROADMAP.md`), final review.
-- **Later phases:** playback, keyframes, AI, MCP, auth, backend, code export. Not in Phase 1.
+### Measurement tools
+
+| Command | Purpose |
+|---|---|
+| `npm run perf:browser` | Production build; times a real drag at 24, 100 and 300 elements and counts unchanged elements touched. |
+| `npm run analyze:bundle` | Attributes the minified bundle bytes to packages using a source map. |
+
+## 8. Accessibility
+
+What is built and how it is checked (`accessibility` suite):
+
+- **Structure:** one `h1`, one `header`, one `main`, one labelled `nav`, one labelled `aside`, labelled `section`s; page language and title.
+- **Names:** every button and input has an accessible name (labels for inputs, `aria-label` for icon buttons, `aria-label` on canvas elements). Decorative icons are `aria-hidden`.
+- **Keyboard:** Tab order follows the layout (toolbox, canvas elements, layers, properties, Delete). Enter and Space select a focused canvas element and activate buttons. A complete edit-and-delete flow works without a mouse.
+- **Focus:** one shared focus ring (`:focus-visible`, in Tailwind's `base` layer so utilities such as the red invalid ring can override it). Every focused control was checked for a visible indicator.
+- **Contrast:** all UI text is at least 4.5:1 in the empty, selected and error states. The faint text colour is chosen against the lightest background it appears on (the tinted selected layer row).
+- **Errors:** a validation message is in a `role="alert"` element linked to its input with `aria-describedby`, and the input has `aria-invalid`.
+
+Known gaps: Moveable's drag handles are pointer-only (the properties panel is the keyboard path); screen-reader announcements have not been tested manually; there is no `prefers-reduced-motion` handling (the only motion is a 150 ms colour fade).
+
+## 9. How the architecture supports later phases
+
+> **These are design sketches, not code.** Nothing below is implemented. They show that Phase 1's structure has a place for each future feature, and name what is still missing. Debt IDs refer to `docs/ROADMAP.md`.
+
+### What Phase 1 already fixed on purpose
+
+| Decision | Why it helps later |
+|---|---|
+| Property names are the data model (`x`, `y`, `width`, `height`, `rotation`, `opacity`) | A keyframe track can name exactly the same properties a patch does. |
+| Time in milliseconds, scale `1` = original, transform order translate → rotate → scale | Fixed before any animation code exists, so stored values keep their meaning. This is also GSAP's order. |
+| Immutable project updates (Immer) with structural sharing | Cheap snapshots for undo; cheap change detection for rendering. |
+| Every change goes through one command → one `apply()` in the store | One place to add history, validation, logging or permission checks. |
+| `Result` with a one-sentence error; `unknown` inputs validated by Zod | Exactly what an AI tool needs to return when it sends a bad value. |
+| Domain code has no UI or browser dependency (tested) | Runs in a Node MCP server unchanged. |
+| Selection is UI state, outside the project | Saved files and history are not polluted by it. |
+| `schemaVersion` on the project | Migration path for the animation data. |
+| Rendering is a pure function of one element (`elementCss`) | The same renderer can draw an element at any moment in time. |
+
+### Animation tracks and keyframes
+
+Data (project schema version 2, with a pure `migrateV1toV2`):
+
+```ts
+interface Keyframe { timeMs: number; value: number; easing: string /* e.g. 'linear', 'ease-in' */ }
+interface Track    { id: string; elementId: string; property: 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'; keyframes: Keyframe[] }
+// MotionProject gains:  tracks: Track[];  durationMs: number
+```
+
+- An element's stored values stay its **base** values. A track overrides one property over time.
+- A pure `valueAt(track, timeMs)` and `resolveElementAt(project, elementId, timeMs)` live in `src/domain` and are unit-tested without a browser, as Phase 1's operations are.
+- The canvas renders `elementCss(resolveElementAt(project, id, currentTimeMs))`. `elementCss` already takes a plain element, so the renderer does not change.
+- `currentTimeMs` and `isPlaying` belong in `editorStore` (temporary UI state), never in the project.
+- Editing while the playhead sits on an animated property becomes "set a keyframe". The **command** layer decides that (`updateElement` → `setKeyframe`), which is why UI code must keep calling commands rather than touching stores.
+- Validation reuses the same ranges (`LIMITS`) for keyframe values.
+
+Still missing: the schema and operations above; a timeline UI; the selection overlay must read the *resolved* element (it currently reads the stored one); and per-element subscriptions (TD-12) so that updating many elements each frame stays cheap.
+
+### Playback
+
+- A `requestAnimationFrame` loop (in a hook) advances `currentTimeMs` in `editorStore`. Because evaluation is a pure function of time, playback, scrubbing and export all use the same code.
+- Alternatively build a GSAP timeline from the tracks for preview or export; the stored conventions already match.
+- During playback the overlay should hide or lock, and gesture commands should be disabled.
+
+### Undo and redo
+
+- The project is immutable, so the simplest correct history is a **stack of previous project objects**. Structural sharing means unchanged elements are not copied, so 100 snapshots are cheap. (Immer's `produceWithPatches` is an alternative that stores small patches instead.)
+- Recording happens in the one place every change passes through: `apply()` in `projectStore` (or in the commands).
+- **Gestures need a start and an end** so a whole drag is one undo step. Today Moveable events each write to the store (TD-1). The fix is `beginGesture` / `endGesture` commands, called from Moveable's start/end events, with all writes in between coalesced into one history entry.
+- Selection is not part of history (it is in `editorStore`).
+- An AI or MCP action that changes several things should also be one history step, which the same transaction mechanism provides.
+
+### AI and MCP
+
+- **Tools are commands.** `addElement(type)`, `updateElement(id, patch)`, `deleteElement(id)` already take plain values and return `Result`. New operations (keyframes, text edits) join the same list.
+- **Inputs are already untrusted.** Patches are `unknown`, validated by strict Zod schemas that name valid ranges. A bad value returns one readable sentence, which is what a tool returns to a model.
+- **Tool definitions can come from the schemas.** Zod 4 can emit JSON Schema (`z.toJSONSchema`); confirm against the installed version when implementing.
+- **Reading state:** the project is plain JSON, and `docs/DATA_MODEL.md` is the vocabulary a model needs (units, origin, stacking, ranges).
+- **Running headless:** an MCP server in Node imports `src/domain` directly (the boundary test guarantees it has no browser dependency). Commands currently use module-level Zustand singletons (TD-2); a store factory, or a small "session" object that owns a project, removes that coupling. Zustand's vanilla stores also run in Node.
+- **Still missing:** persistence (a server must load and save something), schema invariants for untrusted files (TD-3), patching of `name`, `text` and `style` (TD-4), and addressing elements by id in every tool (already the rule; names are not unique, TD-10).
+- **RAG, authentication and a backend** are independent of the editor. Nothing in the architecture blocks them, and nothing here prepares for them beyond keeping the domain portable.
+
+## 10. Performance observations
+
+Measured with `npm run perf:browser`: production build, a real mouse drag of one selected element (120 mouse moves), Edge, one development machine. Numbers are for comparison on the same machine, not absolute. Sizes in this document are in kB of 1000 bytes, as Vite prints them.
+
+| Elements on canvas | Main-thread task per mouse move | of which JavaScript | Other elements' DOM touched |
+|---|---|---|---|
+| 24 | 4.4 ms | 2.2 ms | 0 |
+| 100 | 5.0 to 5.2 ms | 2.1 to 2.3 ms | 0 |
+| 300 | 6.3 to 6.4 ms | 2.3 ms | 0 |
+
+(Two runs. A 16 ms budget is one frame at 60 Hz.)
+
+What the review found and changed:
+
+- **Layer rows re-rendered on every mouse move.** The row received the whole element object, which changes whenever x or y changes. Rows now take only name, type and selection (primitives) and are `memo`'d (`LayerRow`). At 300 elements, task time per move fell from 12.1 ms to about 6.3 ms and JavaScript time from 6.6 ms to 2.3 ms, and JavaScript time no longer grows with the number of elements. (Single baseline run versus two final runs.)
+- **The "find the selected element" selector was written twice** (properties panel and overlay). It is now one hook, `useSelectedElement`, which returns the same object until that element changes.
+- **Already efficient, kept:** canvas elements are `memo`'d and Immer keeps unchanged elements' identity, so dragging one element touches **no other element's DOM** at any size tested (a `MutationObserver` counts this).
+
+Remaining cost and limits:
+
+- The workspace still loops over every element on each change (memoised children skip rendering, the loop remains). It is cheap at 300 elements and would matter beyond roughly a thousand (TD-12).
+- `StrictMode` doubles renders in the development server, so development timings look worse than production. Measure production.
+- Layout and style recalculation is about 0.4 to 0.6 ms per move and does not depend on element count.
+- Gestures update the store on every move without batching (TD-1). That is acceptable for speed and is a problem only for undo.
+
+## 11. Bundle size
+
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **566 kB minified, 178 kB gzip**. `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+
+| Contributor | Minified | Share |
+|---|---|---|
+| react-dom | 207 kB | 37 % |
+| **react-moveable and 13 helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 40 % |
+| zod | 84 kB | 15 % |
+| App code (`src/`) | 18 kB | 3 % |
+| immer | 9 kB | 1.7 % |
+| react, scheduler | 12 kB | 2 % |
+| lucide-react (4 icons used) | 5 kB | 1 % |
+| zustand | < 1 kB | < 1 % |
+
+Before Checkpoint 3 the bundle was 331 kB: adding Moveable accounts for the growth.
+
+**Options considered, none applied:**
+
+| Option | Effect | Cost | Verdict |
+|---|---|---|---|
+| Lazy-load `SelectionOverlay` (`React.lazy`) | Moves about 40 % of the bundle out of the initial load. | Moveable is needed the moment the first element is added, so the saving is only the initial parse. Adds a loading state and a possible flash. | Possible later; the file is already isolated, so it is a small change. |
+| Split vendor chunks (`manualChunks`) | Better caching across deploys. | No size change. | Useful once there are deployments. |
+| `zod/mini` (tree-shakeable) | Could cut part of Zod's 84 kB. | Rewrites every schema. | Not worth it now. |
+| Raise `chunkSizeWarningLimit` | Silences the warning. | Hides information. | Not done. |
+| Replace react-moveable | Largest saving. | Reimplements drag, resize and rotate, including the rotated-resize maths. | **Excluded by decision.** |
+
+The honest summary: the warning reflects React 19, a full-featured transform library and a runtime validator doing what they should. 178 kB gzip is acceptable for an editor application, and not a defect.

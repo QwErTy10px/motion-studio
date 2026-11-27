@@ -6,7 +6,7 @@ Guidance for any AI coding agent working in this repository. `CLAUDE.md` imports
 
 Motion Studio is a browser-based editor for creating motion graphics: place elements on a 960×540 canvas, arrange them, and (in later phases) animate them.
 
-**Current phase: Phase 1, editor foundation.** Only the following are in scope:
+**Current phase: Phase 1, editor foundation (complete; see `docs/ROADMAP.md` for limitations and technical debt).** Only the following are in scope:
 
 - Canvas with elements placed, moved, resized and rotated.
 - Element toolbox: text, rectangle, circle, button.
@@ -55,6 +55,10 @@ Scripts (`package.json`):
 - `npm test`: Vitest, single run. `npm run test:watch` runs it in watch mode.
 - `npm run build`: typecheck, then Vite production build.
 - `npm run preview`: serve the production build.
+- `npm run verify:browser`: real-browser tests in Edge (`-- <name>` runs one suite).
+- `npm run perf:browser`: drag-cost measurement on a production build.
+- `npm run analyze:bundle`: which packages make up the bundle.
+- `npm run screenshots`: regenerates `docs/images/` (opt-in; not part of `verify:browser`).
 
 Windows note: run `npm test` from **PowerShell**. Under the Git Bash shell, Vitest 5.1.2 failed every suite with "Vitest failed to find the runner" (even a trivial test), while the same suites pass in PowerShell. The cause was not found, and the project code is not at fault. The other scripts behave the same in both shells.
 
@@ -152,5 +156,7 @@ Run and report the **actual** output of:
 3. `npm test`
 4. `npm run build`
 5. `npm run verify:browser` for any change that touches `src/ui/` (it needs Microsoft Edge installed; see `docs/ARCHITECTURE.md` §7 for options)
+
+Also keep the docs true: a change to the data model updates `docs/DATA_MODEL.md` (a unit test checks its example), a new limitation or shortcut goes in `docs/ROADMAP.md`, and a new behaviour gets a requirement in `docs/PRODUCT_SPEC.md`.
 
 If one fails, say so with the output. Do not claim success for a step that wasn't run.

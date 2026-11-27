@@ -22,7 +22,7 @@ export function Toolbar() {
           <span className="flex size-7 items-center justify-center rounded-md bg-accent text-app">
             <Clapperboard size={16} strokeWidth={2.25} aria-hidden="true" />
           </span>
-          <span className="text-[13px] font-semibold tracking-tight">Motion Studio</span>
+          <h1 className="m-0 text-[13px] font-semibold tracking-tight">Motion Studio</h1>
         </div>
         <span className="h-5 w-px bg-line" aria-hidden="true" />
         <span className="text-[13px] text-muted" data-testid="project-name">
