@@ -51,11 +51,9 @@ function CanvasElementViewBase({ element, selected }: Props) {
       onPointerDown={handlePointerDown}
       onKeyDown={handleKeyDown}
       style={elementCss(element)}
-      className={
-        selected
-          ? 'cursor-default outline-2 outline-offset-2 outline-accent'
-          : 'cursor-default hover:outline-1 hover:outline-accent/60'
-      }
+      // The selection box and handles are drawn by SelectionOverlay, so a selected element needs
+      // no outline of its own. Unselected ones get a faint hover outline as a "you can click me" hint.
+      className={selected ? 'cursor-move' : 'cursor-default hover:outline-1 hover:outline-accent/60'}
     >
       {hasLabel ? element.text : null}
     </div>

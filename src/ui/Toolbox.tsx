@@ -28,7 +28,7 @@ export function Toolbox() {
             className="group flex w-14 flex-col items-center gap-1 rounded-lg py-2 text-muted transition-colors hover:bg-hover hover:text-ink active:bg-raised"
           >
             <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-            <span className="text-[10px] font-medium">{label}</span>
+            <span className="text-[11px] font-medium">{label}</span>
           </button>
         )
       })}

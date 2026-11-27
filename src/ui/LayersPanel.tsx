@@ -58,7 +58,7 @@ export function LayersPanel() {
                     className={selected ? 'text-accent' : 'text-faint'}
                   />
                   <span className="min-w-0 flex-1 truncate text-[12px]">{element.name}</span>
-                  <span className="text-[10px] text-faint">{label}</span>
+                  <span className="text-[11px] text-faint">{label}</span>
                 </button>
               </li>
             )

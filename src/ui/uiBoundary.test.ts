@@ -36,6 +36,19 @@ describe('UI layer boundary', () => {
     }
   })
 
+  it('keeps react-moveable isolated in SelectionOverlay.tsx', () => {
+    const importers = uiFiles
+      .filter(([, source]) => importedModules(source).includes('react-moveable'))
+      .map(([path]) => path)
+    expect(importers).toEqual(['./SelectionOverlay.tsx'])
+  })
+
+  it('keeps the checkResizableError workaround (and its explanation) in SelectionOverlay.tsx', () => {
+    const overlay = sources['./SelectionOverlay.tsx'] ?? ''
+    expect(overlay).toMatch(/checkResizableError=\{false\}/)
+    expect(overlay).toMatch(/corrective/)
+  })
+
   it.each(uiFiles)('%s never calls the domain mutation functions', (path, source) => {
     expect(source, path).not.toMatch(/\b(addElementToProject|updateElementInProject|removeElementFromProject)\b/)
   })

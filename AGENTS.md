@@ -11,9 +11,9 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 - Canvas with elements placed, moved, resized and rotated.
 - Element toolbox: text, rectangle, circle, button.
 - Selection, deselection and a layers panel.
-- Properties panel with validated numeric fields (Checkpoint 3).
-- Delete, with a keyboard shortcut that ignores typing.
-- Disabled Preview and Export placeholders in the toolbar.
+- Properties panel with validated numeric fields (X, Y, width, height, rotation, opacity).
+- Delete, via the properties panel and a Delete/Backspace shortcut that ignores typing.
+- Disabled Preview and Export placeholders in the toolbar, and a timeline placeholder (no behaviour).
 
 **Out of scope for Phase 1.** Do not build any of these, even partially, unless the user asks:
 
@@ -44,6 +44,7 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 | Drag, resize, rotate | react-moveable 0.56 | Chosen by the user. Requires the workaround in §8 |
 | Icons | lucide-react | |
 | Unit tests | Vitest 5 | Decided by the user |
+| Browser tests | playwright-core (dev only) | Drives the installed Microsoft Edge; downloads no browsers. Scripts in `scripts/browser-verify/` |
 | Lint | oxlint 1.95 | Decided by the user. **Not ESLint**: typescript-eslint does not support TypeScript 7 |
 
 Scripts (`package.json`):
@@ -55,7 +56,7 @@ Scripts (`package.json`):
 - `npm run build`: typecheck, then Vite production build.
 - `npm run preview`: serve the production build.
 
-Windows note: run `npm test` from **PowerShell**. Under the Git Bash shell, Vitest 5.1.2 failed every suite with "Vitest failed to find the runner" (even a trivial test), while the same suites pass 56 of 56 in PowerShell. The cause was not found, and the project code is not at fault. The other scripts behave the same in both shells.
+Windows note: run `npm test` from **PowerShell**. Under the Git Bash shell, Vitest 5.1.2 failed every suite with "Vitest failed to find the runner" (even a trivial test), while the same suites pass in PowerShell. The cause was not found, and the project code is not at fault. The other scripts behave the same in both shells.
 
 ## 4. Directory layout and dependency rules
 
@@ -65,7 +66,7 @@ src/
   state/       Zustand stores and the editor commands that act on them.
   ui/          React components. Renders state, dispatches commands. Rules enforced by src/ui/uiBoundary.test.ts.
   testing/     Test helpers only. Never imported by app code.
-spikes/        THROWAWAY experiments. Delete once replaced (see §8).
+scripts/       Browser verification (scripts/browser-verify): `npm run verify:browser`.
 docs/          Human-readable documentation.
 ```
 
@@ -118,15 +119,18 @@ These are the single source of truth. `src/domain/types.ts` has the full header 
 
 ## 8. React Moveable: required workaround
 
-Any component using `react-moveable` **must** pass `checkResizableError={false}`. Full explanation is in `docs/ARCHITECTURE.md` §6. Short version: without it, Moveable re-measures the DOM right after a resize and overwrites React state with the stale size, so resizes break. The workaround was confirmed in a browser test (23 of 23 passed, with and without StrictMode).
+Any component using `react-moveable` **must** pass `checkResizableError={false}`. Full explanation is in `docs/ARCHITECTURE.md` §6. Short version: without it, Moveable re-measures the DOM right after a resize and overwrites React state with the stale size, so resizes break. Confirmed in the real editor: with the option on, 7 of the browser resize checks fail.
+
+`react-moveable` is imported **only** in `src/ui/SelectionOverlay.tsx` (enforced by `uiBoundary.test.ts`).
 
 Other Moveable rules:
 
 - Position the element only with `transform: translate() rotate()`. Do not use `left`/`top` for geometry.
 - Call `moveable.updateRect()` in a layout effect after the geometry changes, so the handles follow the element.
 - Moveable events write into state through commands. They never hold their own copy of geometry.
-
-`spikes/moveable-compat/` is a throwaway proof of this pattern. It is deleted in Checkpoint 3 when the real selection overlay exists.
+- Pass `container={frame}` (the unclipped parent of the stage). Without it, handles are drawn offset by the frame's page position.
+- Render the overlay as a sibling of the clipped stage, never inside it, or handles are cut off at the canvas edge.
+- After any Moveable upgrade, run `npm run verify:browser`.
 
 ## 9. Coding standards
 
@@ -147,5 +151,6 @@ Run and report the **actual** output of:
 2. `npm run lint`
 3. `npm test`
 4. `npm run build`
+5. `npm run verify:browser` for any change that touches `src/ui/` (it needs Microsoft Edge installed; see `docs/ARCHITECTURE.md` §7 for options)
 
 If one fails, say so with the output. Do not claim success for a step that wasn't run.

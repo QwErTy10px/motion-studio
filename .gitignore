@@ -6,3 +6,6 @@ coverage
 .vite
 .DS_Store
 Thumbs.db
+
+# Browser verification output (screenshots)
+scripts/browser-verify/output/

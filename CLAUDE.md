@@ -14,4 +14,5 @@ The shared project guidance (scope, architecture, dependency rules, data convent
 6. **Report real results.** Paste or summarise actual test, lint and build output. Never state a result that wasn't run.
 7. **Explain decisions.** The user is learning. When you make an architectural choice, say why in the report.
 8. **Dependencies.** Check versions and peer dependencies before installing. Ask before forcing an install or ignoring a peer conflict.
-9. **Throwaway code.** `spikes/` is temporary. Remove it only at the checkpoint the user specifies.
+9. **Throwaway code.** Experiments and spikes are temporary. Put them in a `spikes/` folder and remove them only at the checkpoint the user specifies. (The Moveable spike was removed in Checkpoint 3.)
+10. **Browser checks.** For `src/ui/` changes, run `npm run verify:browser` from PowerShell and report the real result. Browser tests found real bugs that unit tests could not (for example handles drawn at the wrong position).

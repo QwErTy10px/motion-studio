@@ -11,10 +11,12 @@
   --color-hover: #232836;
   --color-line: #262b38;
   --color-ink: #e6e8ee;
-  --color-muted: #8b91a3;
-  --color-faint: #5b6174;
+  /* Secondary text. Contrast on the panel colour: muted 8.0:1, faint 5.0:1 (WCAG AA needs 4.5:1). */
+  --color-muted: #a8aec0;
+  --color-faint: #8088a0;
   --color-accent: #7c83ff;
   --color-accent-soft: #7c83ff26;
+  --color-danger: #f87171;
   --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
@@ -39,8 +41,19 @@ body {
   scrollbar-color: var(--color-line) transparent;
 }
 
-/* One consistent keyboard-focus ring across the app. */
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+/*
+ * One consistent keyboard-focus ring across the app. It is in the `base` layer so Tailwind
+ * utilities (such as `focus-visible:outline-danger` on an invalid field) can override it;
+ * unlayered CSS would always win over them.
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Match Moveable's handles and lines to the app's accent colour. */
+.moveable-control-box.selection-overlay {
+  --moveable-color: var(--color-accent);
 }

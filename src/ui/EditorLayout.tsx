@@ -1,34 +1,44 @@
 /**
- * The editor shell: five regions.
+ * The editor shell: six regions that together fill the window exactly (no page scrolling).
  *
  *   ┌───────────────────────────────────────────────┐
  *   │ Toolbar                                       │
  *   ├─────────┬─────────────────────────┬───────────┤
  *   │ Toolbox │ Canvas workspace        │ Layers    │
- *   │         │                         ├───────────┤
+ *   │         │ (scrolls inside itself) ├───────────┤
  *   │         │                         │ Properties│
- *   └─────────┴─────────────────────────┴───────────┘
+ *   ├─────────┴─────────────────────────┴───────────┤
+ *   │ Timeline (placeholder)                        │
+ *   └───────────────────────────────────────────────┘
  *
- * This component only arranges the regions. It holds no state.
+ * The toolbar and timeline have fixed heights; the middle row takes the rest. Every region that
+ * can overflow scrolls inside itself, so the page never does.
+ *
+ * This component only arranges the regions, plus registers the global Delete/Backspace shortcut.
  */
 import { CanvasWorkspace } from './CanvasWorkspace'
 import { LayersPanel } from './LayersPanel'
 import { PropertiesPanel } from './PropertiesPanel'
+import { TimelinePlaceholder } from './TimelinePlaceholder'
 import { Toolbar } from './Toolbar'
 import { Toolbox } from './Toolbox'
+import { useDeleteShortcut } from './useDeleteShortcut'
 
 export function EditorLayout() {
+  useDeleteShortcut()
+
   return (
-    <div className="flex h-full flex-col bg-app text-ink">
+    <div className="flex h-full flex-col overflow-hidden bg-app text-ink">
       <Toolbar />
       <div className="flex min-h-0 flex-1">
         <Toolbox />
         <CanvasWorkspace />
-        <aside className="flex w-[280px] shrink-0 flex-col border-l border-line bg-panel">
+        <aside className="flex min-h-0 w-[280px] shrink-0 flex-col border-l border-line bg-panel">
           <LayersPanel />
           <PropertiesPanel />
         </aside>
       </div>
+      <TimelinePlaceholder />
     </div>
   )
 }

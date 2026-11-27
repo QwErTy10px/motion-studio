@@ -1,8 +1,8 @@
 # Architecture
 
-Written for: a developer (or the project owner, who is learning) who needs to understand how the Checkpoint 1 code fits together before the UI is added.
+Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code (domain and state layers, Checkpoint 1). The UI layer is added in Checkpoint 2 and will be documented here then.
+Status: describes the **current** code: domain and state layers (Checkpoint 1) and the UI layer (Checkpoints 2 and 3).
 
 ## 1. Layers at a glance
 
@@ -74,17 +74,24 @@ Some actions touch both stores. For example, `addElement(type)`:
 
 Putting this sequence in one command means no component has to remember it.
 
-## 3b. UI layer (`src/ui/`, added in Checkpoint 2)
+## 3b. UI layer (`src/ui/`)
 
 | File | Responsibility |
 |---|---|
-| `EditorLayout.tsx` | Arranges the five regions. Holds no state. |
+| `EditorLayout.tsx` | Arranges the six regions (toolbar, toolbox, canvas, layers + properties, timeline placeholder) so they fill the window with no page scroll. Registers the Delete/Backspace shortcut. Holds no state. |
 | `Toolbar.tsx` | App name, project name, canvas size; disabled Preview and Export placeholders. |
 | `Toolbox.tsx` | One button per element type. Calls `addElement(type)`. |
-| `CanvasWorkspace.tsx` | Scrollable work area and the 960×540 stage. Renders every element from the project store in array order. Pointer-down on empty space calls `selectElement(null)`. |
+| `CanvasWorkspace.tsx` | Scrollable work area. Holds the unclipped **frame**, which holds the clipped **stage** (the 960×540 artboard) and the selection overlay. Renders every element in array order. Pointer-down on empty space calls `selectElement(null)`. |
 | `CanvasElementView.tsx` | Draws one element (`memo`). Pointer-down or Enter/Space calls `selectElement(id)`. |
+| `SelectionOverlay.tsx` | The **only** file that imports `react-moveable`. Draws drag/resize/rotate handles and turns gestures into `updateElement` commands. |
 | `LayersPanel.tsx` | Lists elements front-first; a row click calls `selectElement(id)`. |
-| `PropertiesPanel.tsx` | Placeholder: shows the selected element's name and type, read-only. Editing comes in Checkpoint 3. |
+| `PropertiesPanel.tsx` | Edits X, Y, width, height, rotation, opacity of the selected element, and deletes it. |
+| `PropertyInput.tsx` | One number field: temporary draft text and error in local state; the real value comes from the store. |
+| `TimelinePlaceholder.tsx` | Reserves space for the future timeline. No behaviour. |
+| `propertyFields.ts` | Pure: field definitions, text → number parsing, display ↔ stored units (opacity %), and `commitFieldText`, which sends the number to `updateElement`. |
+| `shortcuts.ts` | Pure: the rules for when Delete/Backspace may delete (never while typing). |
+| `useDeleteShortcut.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`. |
+| `geometry.ts` | Pure: rounds gesture numbers to 2 decimals. |
 | `elementCss.ts` | Pure: `CanvasElement` → CSS (`translate(x, y) rotate(deg)` from `left:0; top:0`). |
 | `layerOrder.ts` | Pure: reverses `elements` for the layers list. |
 | `elementMeta.ts` | Icon and label per element type. |
@@ -92,7 +99,7 @@ Putting this sequence in one command means no component has to remember it.
 
 ### Selection stays in sync because there is one copy of it
 
-The canvas and the layers panel both read `selectedElementId` from `editorStore` and both change it through the same `selectElement` command. Neither keeps its own copy, so they cannot disagree. The properties placeholder reads the same value.
+The canvas and the layers panel both read `selectedElementId` from `editorStore` and both change it through the same `selectElement` command. Neither keeps its own copy, so they cannot disagree. The properties panel and the selection overlay read the same value.
 
 ```
 click element on canvas ─┐
@@ -105,11 +112,57 @@ click empty workspace   ─┘   (or null)                                      
 
 `project.elements` is stored back → front. The canvas draws in that order, so later elements paint on top with no z-index. The layers panel shows the reversed list.
 
+### Two-way sync: canvas gestures ↔ properties inputs
+
+There is no sync code, because there is one copy of the data (the element in `projectStore`) and three things that read and write it through the same command:
+
+```
+drag / resize / rotate handle ─┐                       ┌─► element on canvas (elementCss)
+(SelectionOverlay)             ├─► updateElement(id, patch) ─► projectStore ─┼─► handles (updateRect after render)
+type in a properties field ────┘   validated by the domain                   └─► properties numbers (when not being edited)
+(PropertyInput)
+```
+
+A rejected patch (invalid number) changes nothing anywhere.
+
+### Clipping, and why the handles are still visible
+
+```
+canvas-workspace (scrolls)
+  └─ frame        position: relative, NOT clipped, the 960×540 box
+       ├─ stage   position: absolute, overflow: hidden   ← elements live here, cut off at the canvas edge
+       └─ overlay (Moveable)                             ← sibling of the stage, so never cut off
+```
+
+The overlay is a sibling of the stage, not a child. Moveable is given `container={frame}`: without it Moveable measures positions in page coordinates but places its handles inside the (offset) frame, so everything is drawn shifted by the frame's position. That bug was found by the browser tests, not by unit tests.
+
+### Property inputs: authoritative data vs temporary drafts
+
+| | Authoritative | Temporary |
+|---|---|---|
+| What | The element's `x`, `y`, `width`, … | The text being typed, and its error message |
+| Where | `projectStore` | `useState` inside `PropertyInput` |
+| Saved | Yes (later) | Never |
+
+While a field is not being edited it shows the store's value, so canvas drags update the numbers live. While typing it shows the draft, so text is never rewritten under the cursor. Each keystroke goes through `commitFieldText`:
+
+1. The text is parsed to a number (UI concern). `"abc"`, `""`, `"1e3"` are rejected here.
+2. The display unit is converted to the stored unit (opacity 0–100 % → 0–1).
+3. The number is passed to `updateElement`. The **domain** decides whether it is in range, using `LIMITS`. The panel contains no limits of its own, so it cannot disagree with the rest of the app.
+
+A valid value is applied immediately; an invalid one is not applied, and the field shows the message. Leaving the field or pressing Escape discards the draft and shows the stored value. The inputs are keyed by element id, so changing the selection also discards any draft.
+
+### Delete shortcuts
+
+`useDeleteShortcut` listens for `keydown` on the window and applies `isDeleteShortcut` (`shortcuts.ts`). It ignores the key when the target is an input, textarea, select or contenteditable, when Ctrl/Meta/Alt is held, during IME composition, and on auto-repeat. It then calls the `deleteSelectedElement` command. The Delete button in the properties panel calls `deleteElement` instead of the shortcut.
+
 ### Known limitations
 
-- The stage is shown at 100% (no zoom or fit-to-window). In a window narrower than about 1100 px the workspace scrolls.
-- Elements outside the 0–960 / 0–540 area are not clipped.
-- Failed commands are logged to the console only. There is no notification UI yet.
+- The stage is shown at 100% (no zoom or fit-to-window). When the window is smaller than the stage plus its margins, the workspace scrolls inside itself.
+- Gestures write to the store on every mouse move, with no batching. This is fast enough for the current size, but each move is a store update, which matters once undo/redo exists (a whole drag should become one undo step).
+- Rotation is stored as given (it is not wrapped to ±180°), up to ±3600°. A drag that would exceed a limit is rejected silently.
+- Failed commands from buttons are logged to the console only. There is no notification UI yet.
+- Handles are drawn in the app accent colour and use Moveable's default sizes. There is no snapping, no Shift to keep aspect ratio and no multi-select.
 
 ## 4. Data flow
 
@@ -159,7 +212,7 @@ editorCommands.updateElement(id, { x: 'abc' })
 
 ## 6. React Moveable and the `checkResizableError={false}` workaround
 
-**Status:** confirmed in a browser spike (headless Edge, 23 of 23 checks passed, with and without StrictMode). The spike is `spikes/moveable-compat/main.tsx`.
+**Status:** first confirmed in a throwaway browser spike (23 of 23 checks, with and without StrictMode), then in the real editor by `scripts/browser-verify/suites/transforms.mjs`, which resizes every handle at six rotation angles. As a negative control, switching the option back on makes 7 of those resize checks fail. The code and its explanation live in `src/ui/SelectionOverlay.tsx`, and `uiBoundary.test.ts` fails if either is removed.
 
 ### The problem
 
@@ -184,10 +237,13 @@ This turns off the corrective step. React state is then the only source of geome
 - The element is positioned only with `transform: translate() rotate()`, so Moveable and React agree on geometry.
 - After geometry changes, call `moveable.updateRect()` in a `useLayoutEffect`, so the handles follow the element.
 - Moveable events call **commands** (`updateElement`), they do not keep their own copy of position or size.
+- Give Moveable `container={frame}` (see "Clipping" above).
+- Resizing a rotated element needs `event.setOrigin(['%', '%'])` and `event.dragStart.set([x, y])` in `onResizeStart`, so the opposite side stays fixed on screen at any angle.
+- The target is passed as a CSS selector (`[data-element-id="…"]`) so Moveable resolves it after React commits the DOM. A freshly added element does not exist in the DOM yet while the overlay renders.
 
 ### Risk to watch
 
-If a future version of `react-moveable` changes this option's behaviour, resizes will break again. Re-run the browser spike after any upgrade.
+If a future version of `react-moveable` changes this option's behaviour, resizes will break again. Run `npm run verify:browser` after any upgrade of it.
 
 ## 7. Testing
 
@@ -201,11 +257,30 @@ If a future version of `react-moveable` changes this option's behaviour, resizes
 | `ui/elementCss.test.ts` | Element → CSS: transform order, circle rounding, label alignment, no mutation. |
 | `ui/layerOrder.test.ts` | Front-first ordering, no mutation. |
 | `ui/editorFlow.test.ts` | Toolbox → canvas → layers flows and selection sync, through the real stores and commands. |
-| `ui/uiBoundary.test.ts` | UI files hold no state logic (import and call rules). |
+| `ui/uiBoundary.test.ts` | UI files hold no state logic; `react-moveable` appears only in `SelectionOverlay.tsx`; the `checkResizableError={false}` workaround is present. |
+| `ui/geometry.test.ts` | Rounding of gesture values. |
+| `ui/propertyFields.test.ts` | Text parsing, unit conversion, and every invalid-value case against the real store and domain schema. |
+| `ui/shortcuts.test.ts` | When Delete/Backspace may and may not fire. |
 
-Component rendering has no unit tests (no DOM test library is installed, by design). It is checked in a real browser: see the Checkpoint 2 report.
+Component rendering has no unit tests (no DOM test library is installed, by design). It is checked in a real browser:
+
+```
+npm run verify:browser                  # all suites
+npm run verify:browser -- transforms    # one suite (match on file name)
+```
+
+The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives the installed Microsoft Edge through `playwright-core` (a dev dependency that downloads no browser), and writes screenshots to `scripts/browser-verify/output/` (git-ignored). Suites live in `scripts/browser-verify/suites/`:
+
+| Suite | Covers |
+|---|---|
+| `layout-selection` | Regions, rendering, selection sync, no page scroll at three window sizes, text contrast. |
+| `properties` | Valid edits, two-way sync, every invalid-input case, drafts, Escape, selection change. |
+| `deletion` | Delete/Backspace, never while typing, the button, repeated and empty-selection presses. |
+| `transforms` | Move, resize (all 8 handles) and rotate at many angles, repeated gestures, selection changes, clipping. |
+
+Environment variables: `VERIFY_PORT` (default 5199), `VERIFY_URL` (use a running server), `EDGE_PATH` (path to `msedge.exe` if Playwright cannot find Edge).
 
 ## 8. Planned additions (not yet built)
 
-- **Checkpoint 3:** properties panel, `SelectionOverlay` (react-moveable), delete shortcut. Spike removed.
+- **Checkpoint 4:** full verification pass, remaining docs (`PRODUCT_SPEC.md`, `DATA_MODEL.md`, `ROADMAP.md`), final review.
 - **Later phases:** playback, keyframes, AI, MCP, auth, backend, code export. Not in Phase 1.
