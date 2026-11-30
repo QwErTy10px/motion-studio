@@ -27,10 +27,11 @@ Phase 1 delivers the **static editor**: everything needed to build a layout, wit
 - Properties panel for X, Y, width, height, rotation, opacity, with validation.
 - Delete (button and keyboard).
 - Disabled Preview and Export buttons and a timeline placeholder.
+- Editing an element's name, text or label, background and text colour, font size, font weight and border radius (Phase 1.5, Checkpoint 3).
 
 ### Out of scope (not built, do not start without a decision)
 
-Playback, timeline, keyframes and animation engine · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · editing text content, names or colours · mobile layout.
+Playback, timeline, keyframes and animation engine · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · font family, borders, shadows, gradients · mobile layout.
 
 ## 4. Functional requirements
 
@@ -72,7 +73,7 @@ Each requirement has an ID so tests and the roadmap can refer to it. "Verified b
 
 | ID | Requirement | Verified by |
 |---|---|---|
-| PR-1 | Shows X, Y, Width, Height, Rotation (degrees) and Opacity (percent) of the selected element, and its name and type. | B `properties` |
+| PR-1 | Shows X, Y, Width, Height, Rotation (degrees) and Opacity (percent) of the selected element, and its name and type. (The name is now an editable field; see ED-1.) | B `properties` |
 | PR-2 | A valid number is applied immediately while typing. Handles and canvas follow. | B `properties` |
 | PR-3 | An invalid entry is **not applied**. The field is marked invalid and a message says why ("X must be a number", "Width must be at least 1", "Opacity must be between 0 and 100%"). | U `propertyFields`; B `properties` |
 | PR-4 | Leaving a field discards the draft and shows the stored value. Enter commits and leaves. **Escape restores the value from before the editing session began** (it undoes what was applied while typing). | B `properties`, `history` |
@@ -129,7 +130,21 @@ These make the project data trustworthy before it can be saved, imported or chan
 | DI-8 | `react-moveable` is pinned to an exact version. | U `uiBoundary` |
 | DI-9 | Replacing the whole project through the `loadProject` command validates it first and changes nothing if it is refused. If the selected element is not in the new project, the selection is cleared. | U `createEditorCommands` |
 
-### 4.9 Undo and redo (Phase 1.5, Checkpoint 2)
+### 4.9 Element editing (Phase 1.5, Checkpoint 3)
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| ED-1 | The Properties panel can change the selected element's **name**, its **text** (a button's **label**), **background colour**, **text colour**, **font size**, **font weight** and **border radius**, as well as the existing X, Y, width, height, rotation and opacity. | B `element-editing` |
+| ED-2 | Controls are grouped in sections: Element, Content, Transform, Appearance, Typography. Only relevant controls are shown: text and button have Content and Typography; rectangle and circle have neither; a circle has no border radius (it is always round). | U `propertyFields`; B `element-editing` |
+| ED-3 | Every valid edit is applied immediately: the canvas follows each keystroke or colour change, and a rename shows in the layers list at once. A rename never changes the element's id. | B `element-editing` |
+| ED-4 | An invalid entry (empty name, name over 100 characters, text over 500, a colour that is not `#rrggbb` or `transparent`, a font size outside 1 to 1000, a negative radius) is **not applied**; the field is marked and the domain's one-sentence message is shown. Leaving the field restores the stored value. | U `elementEditing`, `propertyFieldsEditing`; B `element-editing` |
+| ED-5 | Changing one style value never changes the others. Text is refused on rectangles and circles. `id` and `type` cannot be changed. | U `elementEditing` |
+| ED-6 | Colours can be set with a hex field or the browser's colour picker. The background also has a "No fill" switch (`transparent`) that restores the previous colour when switched off. | B `element-editing` |
+| ED-7 | One editing session (focus to leaving the control) is ONE undo step; a whole colour-picking session is one step. Escape restores the value from before the edit. Unchanged and invalid edits create no step. Undo and redo restore the exact earlier values. | U `editorHistoryEditing`; B `element-editing` |
+| ED-8 | Switching the selected element discards any half-typed value and its error, and never leaves an edit open. Native text shortcuts (Ctrl+Z, copy, paste) work inside the fields. | B `element-editing` |
+| ED-9 | Long names and text do not break the layout: the panel scrolls inside itself, the window never scrolls, and long text stays clipped inside the element box. Every new control has an accessible label, can be reached with Tab and shows a focus indicator. | B `element-editing`, `accessibility` |
+
+### 4.10 Undo and redo (Phase 1.5, Checkpoint 2)
 
 | ID | Requirement | Verified by |
 |---|---|---|
@@ -146,7 +161,7 @@ These make the project data trustworthy before it can be saved, imported or chan
 
 History is kept in memory only. It is lost when the page is reloaded (see ROADMAP).
 
-The remaining Phase 1.5 behaviour (saving, project management, element editing) gets its own requirement IDs when each checkpoint is built.
+The remaining Phase 1.5 behaviour (saving, project management) gets its own requirement IDs when each checkpoint is built.
 
 ## 5. Non-functional requirements
 
@@ -173,4 +188,4 @@ Phase 1 is accepted when all of these hold (they are what `npm run typecheck`, `
 - Is a project saved in the browser (local storage / file) or on a server? This decides whether a backend is needed at all.
 - Which animatable properties first: position, rotation, opacity only (what exists), or also size and colour?
 - What easing and timing model: simple per-keyframe easing curves, or a library (GSAP)? The data conventions already follow GSAP's transform order.
-- Who edits text, names and colours, and when? They are in the data model but not editable.
+- Which style properties come next (font family, borders, shadows, gradients)? Names, text, colours, font size and weight and border radius are editable; nothing else in the style exists yet.

@@ -48,4 +48,77 @@ export async function run({ open, shot, check }) {
   await shot(page, 'editor-validation-error', true)
   check('saved docs/images/editor-validation-error.png', true)
   await page.close()
+
+  // ── Checkpoint 3: a customised scene and the properties panel for different types ──
+  const styled = await open({ width: 1440, height: 900 })
+  const fill = async (testId, value) => {
+    await styled.getByTestId(testId).fill(value)
+    await styled.getByTestId(testId).press('Enter')
+  }
+
+  await place(styled, 'rectangle', { x: 70, y: 70, w: 560, h: 340 })
+  await fill('prop-name', 'Card')
+  await fill('prop-backgroundColor', '#1e293b')
+  await fill('prop-borderRadius', '28')
+
+  await place(styled, 'text', { x: 110, y: 110, w: 480, h: 70 })
+  await fill('prop-name', 'Headline')
+  await fill('prop-text', 'Motion Studio')
+  await fill('prop-color', '#f8fafc')
+  await fill('prop-fontSize', '52')
+  await styled.getByTestId('prop-fontWeight').selectOption('800')
+
+  await place(styled, 'text', { x: 112, y: 190, w: 480, h: 40 })
+  await fill('prop-name', 'Subtitle')
+  await fill('prop-text', 'Design motion in the browser')
+  await fill('prop-color', '#94a3b8')
+  await fill('prop-fontSize', '24')
+  await styled.getByTestId('prop-fontWeight').selectOption('300')
+
+  await place(styled, 'button', { x: 112, y: 300, w: 220, h: 64 })
+  await fill('prop-name', 'Call to action')
+  await fill('prop-text', 'Get started')
+  await fill('prop-backgroundColor', '#f97316')
+  await fill('prop-color', '#ffffff')
+  await fill('prop-fontSize', '22')
+  await fill('prop-borderRadius', '32')
+  await styled.getByTestId('prop-fontWeight').selectOption('700')
+
+  await place(styled, 'circle', { x: 700, y: 120, w: 180, h: 180 })
+  await fill('prop-name', 'Sun')
+  await fill('prop-backgroundColor', '#facc15')
+
+  await place(styled, 'rectangle', { x: 690, y: 330, w: 220, h: 110, r: -8 })
+  await fill('prop-name', 'Accent')
+  await fill('prop-backgroundColor', '#6366f1')
+  await fill('prop-borderRadius', '16')
+
+  // The panel scrolls inside itself; focusing the last field scrolled it, so start each shot at the top.
+  const panelScroll = (top) => styled.getByTestId('properties-summary').evaluate((node, y) => (node.scrollTop = y === 'bottom' ? node.scrollHeight : 0), top)
+
+  await styled.locator('[data-testid^="layer-"]', { hasText: 'Call to action' }).click()
+  await panelScroll('top')
+  await styled.mouse.move(700, 880)
+  await styled.waitForTimeout(400)
+  await shot(styled, 'editor-button-properties', true)
+  check('saved docs/images/editor-button-properties.png (a customised scene, a button selected: every section)', (await styled.getByTestId('section-typography').count()) === 1)
+
+  await panelScroll('bottom')
+  await shot(styled, 'editor-button-appearance', true)
+  check('saved docs/images/editor-button-appearance.png (the same button, the panel scrolled to Appearance and Typography)', (await styled.getByTestId('prop-fontWeight').isVisible()))
+
+  await styled.locator('[data-testid^="layer-"]', { hasText: 'Sun' }).click()
+  await panelScroll('top')
+  await styled.mouse.move(700, 880)
+  await styled.waitForTimeout(400)
+  await shot(styled, 'editor-circle-properties', true)
+  check('saved docs/images/editor-circle-properties.png (a circle: no text, typography or radius controls)', (await styled.getByTestId('section-typography').count()) === 0 && (await styled.getByTestId('prop-borderRadius').count()) === 0)
+
+  await styled.locator('[data-testid^="layer-"]', { hasText: 'Headline' }).click()
+  await panelScroll('top')
+  await styled.getByTestId('prop-text').fill('x'.repeat(501))
+  await styled.waitForTimeout(400)
+  await shot(styled, 'editor-text-validation', true)
+  check('saved docs/images/editor-text-validation.png (text over the limit is refused with a message)', (await styled.getByTestId('prop-text-error').count()) === 1)
+  await styled.close()
 }

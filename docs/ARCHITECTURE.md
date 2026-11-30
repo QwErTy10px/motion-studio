@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) and Checkpoint 2 (undo/redo with gesture transactions). Later Phase 1.5 checkpoints (persistence, project management, element editing) are not built yet and are described only where noted.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) and Checkpoint 3 (editing names, text and style). Later Phase 1.5 checkpoints (persistence, project management) are not built yet and are described only where noted.
 
 ## 1. Layers at a glance
 
@@ -150,10 +150,14 @@ After Escape the overlay ignores further `onDrag` events until the button is rel
 | `CanvasElementView.tsx` | Draws one element (`memo`). Pointer-down or Enter/Space calls `selectElement(id)`. |
 | `SelectionOverlay.tsx` | The **only** file that imports `react-moveable`. Draws drag/resize/rotate handles and turns gestures into `updateElement` commands, wrapped in a history transaction per gesture (Escape cancels it). |
 | `LayersPanel.tsx` | Lists elements front-first; a row (`LayerRow`, memoised on primitive props) click calls `selectElement(id)`. |
-| `PropertiesPanel.tsx` | Edits X, Y, width, height, rotation, opacity of the selected element, and deletes it. |
+| `PropertiesPanel.tsx` | Edits the selected element in sections (Element, Content, Transform, Appearance, Typography), showing only the controls that apply to its type, and deletes it. Scrolls inside itself. |
 | `PropertyInput.tsx` | One number field: temporary draft text and error in local state; the real value comes from the store. One focus-to-blur session is one history transaction; Escape cancels it. |
 | `TimelinePlaceholder.tsx` | Reserves space for the future timeline. No behaviour. |
-| `propertyFields.ts` | Pure: field definitions, text → number parsing, display ↔ stored units (opacity %), and `commitFieldText`, which sends the number to `updateElement`. |
+| `propertyFields.ts` | Pure: field definitions (number, text, colour, font-weight list), text → number parsing, display ↔ stored units (opacity %), which controls each element type shows (`visibleGroups`), and the `commit…` functions, which send a value to `updateElement` as a patch (`{ x }`, `{ name }`, `{ style: { fontSize } }`). They never decide what is valid; the domain does. |
+| `TextPropertyInput.tsx` | One text field (name, text, label). Draft and error in local state; live apply; one history step per focus session; Escape cancels. |
+| `ColorPropertyInput.tsx` | A colour: picker swatch, hex field and (background only) a "No fill" switch. A picking session is one history step. |
+| `SelectPropertyInput.tsx` | A choice from a fixed list (font weight). One focus session is one step. |
+| `useEditSession.ts` | The shared "one editing session = one history transaction" behaviour that all the property controls use: begin on focus, end on leaving, cancel on Escape, end if the control unmounts. |
 | `shortcuts.ts` | Pure: `matchEditorShortcut` says whether a key press is delete, undo or redo (never while typing). |
 | `useEditorShortcuts.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`, `undo` or `redo`. |
 | `geometry.ts` | Pure: rounds gesture numbers to 2 decimals. |
@@ -219,6 +223,12 @@ While a field is not being edited it shows the store's value, so canvas drags up
 3. The number is passed to `updateElement`. The **domain** decides whether it is in range, using `LIMITS`. The panel contains no limits of its own, so it cannot disagree with the rest of the app.
 
 A valid value is applied immediately; an invalid one is not applied, and the field shows the message. Leaving the field discards the draft and shows the stored value. Pressing Escape does the same and also **cancels the editing session's transaction**, so the value from before the edit comes back (see "Undo and redo" below). The inputs are keyed by element id, so changing the selection also discards any draft.
+
+### Editing names, text and style (Checkpoint 3)
+
+The patch schema accepts `name`, `text` and a **partial** `style`. `updateElementInProject` merges the style key by key (so changing the font size cannot reset the colour), builds the element the patch would produce, and validates that whole element against the full element schema, which is what refuses `text` on a rectangle and reports a bad colour or size in one sentence. Nothing in the UI knows a limit: the font-weight list only offers values the domain accepts (a unit test checks this), and every other value is sent to the domain and the domain's message is shown.
+
+Every property control follows one pattern (`useEditSession`): focus opens a history transaction, each valid change is applied at once so the canvas and layers list follow, leaving the control ends the transaction (one undo step, or none if the value is unchanged), and Escape cancels it. Text, colour and number fields keep their half-typed draft in local state, exactly as the number fields always did. The colour picker is grouped differently because a picker produces input events continuously: the first change begins a transaction and the browser's native `change` event (the picker closing) ends it.
 
 ### Keyboard shortcuts
 
@@ -376,6 +386,7 @@ The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives
 |---|---|
 | `layout-selection` | Regions, rendering, selection sync, no page scroll at three window sizes, text contrast on key labels. |
 | `properties` | Valid edits, two-way sync, every invalid-input case, drafts, Escape, selection change. |
+| `element-editing` | Name, text, label, background and text colour, font size and weight, border radius: which controls each type shows, the canvas and layers list following every edit, invalid input refused, one undo step per edit session for every property with exact restore, Escape, switching selection mid-edit, native text shortcuts, layout at two window sizes, Tab order and focus indicators. |
 | `deletion` | Delete/Backspace, never while typing, the button, repeated and empty-selection presses. |
 | `transforms` | Move, resize (all 8 handles, grow and shrink) and rotate at many angles, repeated gestures, rejected gestures, selection changes, clipping. Expected values are computed independently from geometry. |
 | `robustness` | A scrolled workspace, window resizing, scrollbar and right-click presses, extreme positions. |
@@ -467,7 +478,7 @@ Still missing: the schema and operations above; a timeline UI; the selection ove
 - **Tool definitions can come from the schemas.** Zod 4 can emit JSON Schema (`z.toJSONSchema`); confirm against the installed version when implementing.
 - **Reading state:** the project is plain JSON, and `docs/DATA_MODEL.md` is the vocabulary a model needs (units, origin, stacking, ranges).
 - **Running headless:** an MCP server in Node imports `src/domain` directly (the boundary test guarantees it has no browser dependency). Since Phase 1.5 Checkpoint 1 it can also create an editor session (`createEditorSession()` in `src/state/session.ts`): the stores are factories on `zustand/vanilla` and the commands take their stores as a parameter, so one server can hold one session per connection with no React and no shared state. `stateBoundary.test.ts` keeps `src/state/` free of React and browser globals.
-- **Still missing:** persistence (a server must load and save something; the `parseProject` gate and the `src/persistence/` boundary are in place for it), patching of `name`, `text` and `style` (TD-4), and addressing elements by id in every tool (already the rule; names are not unique, TD-10). Untrusted files are already validated, including unique ids and where `text` may appear.
+- **Still missing:** persistence (a server must load and save something; the `parseProject` gate and the `src/persistence/` boundary are in place for it), and addressing elements by id in every tool (already the rule; names are not unique, TD-10). Untrusted files are already validated, including unique ids and where `text` may appear.
 - **RAG, authentication and a backend** are independent of the editor. Nothing in the architecture blocks them, and nothing here prepares for them beyond keeping the domain portable.
 
 ## 10. Performance observations

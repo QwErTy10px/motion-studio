@@ -25,7 +25,7 @@ export async function run({ open, shot, check }) {
   // ── Display ───────────────────────────────────────────────────────────
   const initial = await readProps(page)
   check('panel shows the six values of the selected element', JSON.stringify(initial) === JSON.stringify({ x: '380', y: '210', width: '200', height: '120', rotation: '0', opacity: '100' }), JSON.stringify(initial))
-  check('panel shows the element name and type', (await page.getByTestId('properties-summary').innerText()).includes(name))
+  check('panel shows the element name (Name field) and type', (await page.getByTestId('prop-name').inputValue()) === name && (await page.getByTestId('properties-summary').innerText()).includes('Type: Rectangle'))
 
   // ── Valid edits move the element, and its handles follow ──────────────
   const type = async (key, text) => {

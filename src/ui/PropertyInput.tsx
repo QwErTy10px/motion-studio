@@ -16,9 +16,10 @@
  * the stored value. Pressing Escape does the same AND undoes what this editing session applied, so
  * the value from before the edit comes back (see UNDO below).
  */
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react'
-import { beginTransaction, cancelTransaction, endTransaction, updateElement } from '../state/editorCommands'
+import { useId, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react'
+import { updateElement } from '../state/editorCommands'
 import { commitFieldText, type PropertyField } from './propertyFields'
+import { useEditSession } from './useEditSession'
 
 interface Props {
   elementId: string
@@ -33,22 +34,13 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
   const inputId = useId()
   const errorId = `${inputId}-error`
 
-  // UNDO. One focus-to-blur editing session is ONE undo step, however many keystrokes it holds:
-  // focusing opens a transaction, leaving or Enter closes it (recording one step if the value
-  // changed), and Escape cancels it, which puts back the value from before editing began.
-  const editing = useRef(false)
-  const finishEditing = () => {
-    if (!editing.current) return
-    editing.current = false
-    endTransaction()
-  }
-  // If the field disappears while focused (the selection changed), browsers may not send a blur.
-  useEffect(() => finishEditing, [])
+  // UNDO. One focus-to-blur editing session is ONE undo step, however many keystrokes it holds
+  // (see useEditSession). Escape cancels it, which puts back the value from before editing began.
+  const session = useEditSession(`Edit ${field.label}`)
 
   const handleFocus = (event: FocusEvent<HTMLInputElement>) => {
     event.currentTarget.select()
-    beginTransaction(`Edit ${field.label}`)
-    editing.current = true
+    session.begin()
   }
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -64,7 +56,7 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
   }
 
   const handleBlur = () => {
-    finishEditing()
+    session.end()
     revert()
   }
 
@@ -72,10 +64,7 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
     if (event.key === 'Enter') event.currentTarget.blur()
     if (event.key === 'Escape') {
       // Cancel first, so the blur that follows finds nothing left to finish.
-      if (editing.current) {
-        editing.current = false
-        cancelTransaction()
-      }
+      session.cancel()
       revert()
       event.currentTarget.blur()
     }

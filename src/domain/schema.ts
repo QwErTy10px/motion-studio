@@ -130,7 +130,10 @@ export const motionProjectSchema = z
  * - Every key is optional, so a patch can change just one value.
  * - `strictObject` REJECTS unknown keys, so `id` and `type` can never be
  *   changed through a patch (they are simply not listed here).
- * - To make more properties editable later (name, text, style…), add them here.
+ * - `style` is a partial of the style: `{ style: { fontSize: 20 } }` changes only the font size and
+ *   leaves the other four style values alone. The merge is done by `updateElementInProject`.
+ * - `name` is trimmed like everywhere else, and `text` is checked against the element's TYPE when the
+ *   whole element is validated, so a patch can never give a rectangle a label.
  */
 export const elementPatchSchema = z
   .strictObject({
@@ -140,6 +143,9 @@ export const elementPatchSchema = z
     height: heightSchema,
     rotation: rotationSchema,
     opacity: opacitySchema,
+    name: nameSchema('Name'),
+    text: textSchema,
+    style: elementStyleSchema.partial(),
   })
   .partial()
 

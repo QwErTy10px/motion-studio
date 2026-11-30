@@ -7,7 +7,7 @@ Written for: the project owner, who decides what happens after Phase 1. Everythi
 | Phase | Scope | Status |
 |---|---|---|
 | **1: Editor foundation** | Data model, validated domain operations, stores and commands, canvas, selection, layers, move/resize/rotate, properties panel, delete, tests, docs | **Done and approved** |
-| **1.5: Editor infrastructure** | Creatable stores, stricter validation and migrations, undo/redo, IndexedDB persistence with autosave, project management and JSON import/export, editable names/text/styles, pinned Moveable, CI | **Approved plan, in progress.** Checkpoint 1 approved and pushed; Checkpoint 2 (undo/redo) approved and pushed; 3 to 6 not started. See "Phase 1.5 checkpoints" below |
+| **1.5: Editor infrastructure** | Creatable stores, stricter validation and migrations, undo/redo, IndexedDB persistence with autosave, project management and JSON import/export, editable names/text/styles, pinned Moveable, CI | **Approved plan, in progress.** Checkpoint 1 approved and pushed; Checkpoint 2 (undo/redo) approved and pushed; Checkpoint 3 (element editing) built, awaiting approval; 4 to 6 not started. See "Phase 1.5 checkpoints" below |
 | 2: Foundations for animation | Whatever Phase 1.5 does not cover | Proposed (may shrink or disappear once 1.5 is done) |
 | 3: Animation | Tracks, keyframes, timeline, playback | Proposed |
 | 4: Output | Export | Proposed |
@@ -21,7 +21,7 @@ The order differs slightly from the first proposal so that CI exists before the 
 |---|---|---|
 | 1 | **Architecture and schema.** Store factories and sessions; unique-id and cross-field validation; `parseProject` gate; migration framework; Moveable pinned; CI workflow. | **Approved, pushed** |
 | 2 | **Undo/redo.** Snapshot history, gesture and field transactions (a whole drag or typed edit is one step), Escape cancels an edit, keyboard shortcuts, toolbar buttons. | **Approved, pushed** |
-| 3 | **Element editing.** Names, text and button labels, colours, font size and weight, border radius. All validated, undoable and (later) autosaved. | Not started |
+| 3 | **Element editing.** Names, text and button labels, colours, font size and weight, border radius. All validated, undoable and (later) autosaved. | **Built, awaiting approval** |
 | 4 | **IndexedDB persistence and autosave** (`idb` wrapper). Debounced autosave, recovery after reload, save status, stale-write (two tabs) detection, damaged-record handling. | Not started |
 | 5 | **Project management and JSON.** Create, open, rename, delete, list; import and export as JSON. | Not started |
 | 6 | **Accessibility, final testing, docs.** `jsx-a11y` lint rules, focus management, contrast audit of new states, performance re-run. | Not started |
@@ -44,7 +44,7 @@ Small, concrete steps that make Phase 2 cheaper. None changes behaviour.
 | 2 | **Tighten `motionProjectSchema`**: unique element ids, `text` only on text/button, `fontWeight` in steps of 100 (TD-3). | Loaded files are untrusted input; today only `addElementToProject` checks ids. | Small |
 | 3 | ~~**Add a gesture transaction to the commands** (TD-1).~~ **Done in Checkpoint 2** (`beginTransaction` / `endTransaction` / `cancelTransaction`). | A drag is hundreds of store updates; undo needs it to be one step. | Medium |
 | 4 | **Make the stores creatable** (`createProjectStore()` instead of a module-level singleton) (TD-2). | Lets an MCP server or tests run a project headlessly, and keeps tests isolated. | Medium |
-| 5 | **Extend `elementPatchSchema`** to `name`, `text` and `style` (TD-4). | The data exists; only geometry is editable. | Small |
+| 5 | ~~**Extend `elementPatchSchema`** to `name`, `text` and `style` (TD-4).~~ **Done in Checkpoint 3.** | The data existed; only geometry was editable. | Small |
 | 6 | **Pin `react-moveable` to an exact version** (TD-7). | It is 0.x, where a minor bump can change behaviour, and the app relies on three non-default options. | Trivial |
 | 7 | **Add a CI job** running typecheck, lint, test, build (and the browser suites where Edge exists). | The checks exist; nothing runs them automatically. | Small |
 | 8 | **Enable oxlint's accessibility rules** (`jsx-a11y` plugin). | Cheap early warning, alongside the browser audit. | Trivial |
@@ -57,7 +57,9 @@ Small, concrete steps that make Phase 2 cheaper. None changes behaviour.
 |---|---|---|
 | L-1 | **Nothing is saved.** Reloading starts an empty project. | By design for Phase 1. |
 | L-2 | ~~No undo/redo.~~ **Built in Checkpoint 2**, with limits: history is in memory only (lost on reload), capped at 100 steps, and Undo/Redo are refused while a drag or field edit is in progress. Holding Ctrl+Z does not repeat (auto-repeat is ignored). Each field edit is its own step, so changing two fields is two steps. | Persisting history is not planned. |
-| L-3 | **Only X, Y, width, height, rotation and opacity are editable.** Names, text and colours are in the data but have no editor. | TD-4. |
+| L-3 | ~~Only geometry and opacity are editable.~~ **Resolved in Checkpoint 3:** names, text and labels, background and text colour, font size, font weight and border radius are editable. Still not editable (and not in the data model): font family, borders, shadows, gradients, line height, text alignment, and multi-line text (a label is one line and is clipped at the element box). | New style properties need a schema change and a decision on `schemaVersion`. |
+| L-13 | **The properties panel scrolls.** With all five sections open (a button or text element) the panel is taller than the space it has at common window sizes, so it scrolls inside itself and the layers list above it shows about six rows. | Fits LY-1 (the window never scrolls) but is a compromise. A tabbed or collapsible panel is a possible later change. |
+| L-14 | **Colour entry is hex only, plus the browser picker.** There are no named colours, no `rgb()`, no alpha, and the picker looks different in each browser (only Edge is tested). A text colour of `transparent` is accepted by the domain but the UI offers "No fill" only for the background. | Matches the data model (`#rrggbb` or `transparent`). |
 | L-4 | **No zoom or fit-to-window.** The canvas is always 100 %. Windows narrower than about 1100 px make the workspace scroll. | Zoom must also be passed to Moveable (`zoom`) when added. |
 | L-5 | **No multi-select, grouping, layer reordering, duplicate, snapping or alignment.** | Stacking order is only "newest on top". |
 | L-6 | **Drag handles need a pointer.** Keyboard users edit numbers in the properties panel; there is no arrow-key nudging. | Moveable's handles are not focusable. |
@@ -77,7 +79,7 @@ Ordered roughly by how soon it will matter.
 | TD-1 | ~~A gesture writes to the store on every mouse move, with no start/end marker.~~ **Resolved in Phase 1.5 Checkpoint 2.** | | Moveable's start and end events open and close a history transaction, so a gesture is one undo step. The writes themselves are still one per mouse move, which is fast enough (ARCHITECTURE section 10). |
 | TD-2 | ~~Stores are module-level singletons and the commands use them directly.~~ **Resolved in Phase 1.5 Checkpoint 1.** | | Stores are factories, grouped in a session; commands take their stores. The app has one session; tests make their own. See ARCHITECTURE §3. |
 | TD-3 | ~~`motionProjectSchema` does not enforce invariants that the operations do.~~ **Resolved in Phase 1.5 Checkpoint 1.** | | Unique ids, `text` only on text and button, and font weight in steps of 100 are now in the schema; `parseProject` is the single gate for outside data. See DATA_MODEL §5. |
-| TD-4 | **`elementPatchSchema` allows only six keys.** | Blocks editing text, names and styles. | Add keys with their own ranges; same strict schema. |
+| TD-4 | ~~`elementPatchSchema` allows only six keys.~~ **Resolved in Phase 1.5 Checkpoint 3.** | | The schema now accepts `name`, `text` and a partial `style`; the update merges style key by key and validates the whole resulting element. See DATA_MODEL section 4. |
 | TD-5 | **Browser tests depend on `data-testid` attributes in the production DOM and on Moveable's CSS class names** (`.moveable-control.moveable-se`, …). | A Moveable upgrade may rename classes and break tests (which is also how an upgrade problem would be noticed). | Accept; if it gets noisy, query handles by position from the element instead. |
 | TD-6 | **Vitest fails under Git Bash on Windows** ("failed to find the runner"). | Surprises contributors; cause not found. | Investigate with a minimal repro; try newer Vitest. Until then: use PowerShell (documented). |
 | TD-7 | ~~`react-moveable` is `^0.56.0`.~~ **Resolved in Phase 1.5 Checkpoint 1.** | | Pinned to `0.56.0` exactly, and a unit test fails if the pin is loosened. To upgrade on purpose, change the version and run `npm run verify:browser`. |
@@ -94,6 +96,9 @@ Ordered roughly by how soon it will matter.
 | TD-19 | **Undo and redo are verified with the Cmd keys only through Playwright's `Meta` key on Windows**, not on a real Mac. | macOS behaviour (for example Cmd+Z inside the browser) is untested. | Test on a Mac when one is available. |
 | TD-20 | **A cancelled Moveable gesture relies on `stopDrag()` plus a guard that ignores further moves.** The browser suite proves it works with 0.56.0 for drag, resize and rotate. | A Moveable upgrade could change how `stopDrag()` behaves. | `npm run verify:browser -- history` after any upgrade (it is already required by AGENTS.md). |
 | TD-21 | **Undo labels for programmatic edits are generic** ("Edit element"). Gestures and property fields name themselves ("Move", "Edit X"). | Cosmetic. | Let commands take an optional label when Checkpoint 3 adds more fields. |
+| TD-22 | **The font-weight list names the weights in the UI** (Thin to Black, 100 to 900), which restates a domain rule (`LIMITS.fontWeight`, steps of 100). A unit test checks that the domain accepts every entry, but not that the list is complete if the limit changes. | If the limit is ever widened, the list will not grow by itself. | Generate the options from `LIMITS`, or have the domain export the allowed weights. |
+| TD-23 | **The colour picker's single-step grouping relies on the browser sending a native `change` event when the picker closes**, plus the control's blur as a fallback. It is verified in Edge by dispatching real input and change events, not by operating the operating-system picker dialog. | Another browser could end the step at a different moment (one picking session could become two steps). | Test in other browsers (L-8). |
+| TD-24 | **A rename is not unique-checked** (two elements may share a name) and the element's "Name" is also what the canvas exposes to screen readers. | Two identically named elements are indistinguishable to a screen-reader user (TD-10). | Decide a rule for duplicate names when AI tools start addressing elements. |
 | TD-18 | **The persistence boundary test checks no real files yet** (the folder is empty), so the rule is proven only through its own unit tests. | None today. | Add a "finds the files" guard together with the first persistence file (Checkpoint 4). |
 
 ## 5. Not planned

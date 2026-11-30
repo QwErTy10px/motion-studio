@@ -15,7 +15,7 @@
 import { produce } from 'immer'
 import { fail, ok, type Result } from './result'
 import { canvasElementSchema, elementPatchSchema, firstErrorMessage, type ElementPatch } from './schema'
-import type { CanvasElement, MotionProject } from './types'
+import type { CanvasElement, ElementStyle, MotionProject } from './types'
 
 export const DEFAULT_CANVAS = { width: 960, height: 540, backgroundColor: '#1b1e27' } as const
 
@@ -69,27 +69,43 @@ export function updateElementInProject(
 
   // The schema allows `{ x: undefined }` (optional keys may be undefined). Copying that
   // would overwrite the real x with undefined, so keep only the keys that hold a value.
-  const changes = Object.fromEntries(
-    Object.entries(parsed.data).filter(([, value]) => value !== undefined),
-  ) as ElementPatch
+  const { style: stylePatch, ...rest } = parsed.data
+  const changes = definedEntries(rest) as Omit<ElementPatch, 'style'>
+  // A style patch changes only the keys it names; the element's other style values are kept.
+  const styleChanges = stylePatch ? (definedEntries(stylePatch) as Partial<ElementStyle>) : {}
+  const hasStyleChanges = Object.keys(styleChanges).length > 0
 
   // Nothing to change: hand back the same project (same identity) without doing any more work.
-  if (Object.keys(changes).length === 0) return ok(project)
+  if (Object.keys(changes).length === 0 && !hasStyleChanges) return ok(project)
 
   // The patch was valid on its own, but the element it produces must be valid AS A WHOLE. This is
   // the safety net for rules that compare fields (for example, `text` only on text and button
   // elements), which a per-key patch schema cannot see. It also means a patch can never turn a
   // valid element into an invalid one. The check parses one small object, which is cheap enough to
   // run on every mouse move of a drag.
-  const result = canvasElementSchema.safeParse({ ...current, ...changes })
+  const result = canvasElementSchema.safeParse({ ...current, ...changes, style: { ...current.style, ...styleChanges } })
   if (!result.success) return fail(firstErrorMessage(result.error))
 
+  // Apply the VALIDATED values (the schema trims names), key by key, so unchanged parts keep their
+  // identity: an edit to `style.fontSize` does not replace the other style values.
+  const validated = result.data
   return ok(
     produce(project, (draft) => {
       const element = draft.elements.find((el) => el.id === id)
-      if (element) Object.assign(element, changes)
+      if (!element) return
+      for (const key of Object.keys(changes) as (keyof typeof changes)[]) {
+        Object.assign(element, { [key]: validated[key] })
+      }
+      for (const key of Object.keys(styleChanges) as (keyof ElementStyle)[]) {
+        Object.assign(element.style, { [key]: validated.style[key] })
+      }
     }),
   )
+}
+
+/** The entries of `object` whose value is not `undefined` (an `undefined` in a patch means "leave it alone"). */
+function definedEntries(object: object): object {
+  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined))
 }
 
 export function removeElementFromProject(project: MotionProject, id: string): Result<MotionProject> {

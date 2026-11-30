@@ -128,7 +128,7 @@ A new element is centred on the canvas, then shifted by 24 px per existing eleme
 The editor never replaces whole elements. It applies a **patch** to one element.
 
 ```ts
-elementPatchSchema = strictObject({ x, y, width, height, rotation, opacity }).partial()
+elementPatchSchema = strictObject({ x, y, width, height, rotation, opacity, name, text, style: partial(elementStyle) }).partial()
 ```
 
 - Every key is optional, so a patch can change one value.
@@ -136,7 +136,10 @@ elementPatchSchema = strictObject({ x, y, width, height, rotation, opacity }).pa
 - A key present with the value `undefined` is ignored; it does not overwrite the stored value.
 - Invalid patch → `{ ok: false, error }` and the project is returned unchanged.
 - A patch that is valid on its own is **still refused** if the element it would produce is invalid as a whole (for example, a patch can never leave a `rectangle` with `text`). `updateElementInProject` checks the resulting element against the full element schema.
-- Today only geometry and opacity are patchable. `name`, `text` and `style` are **not** yet (see ROADMAP).
+- **`style` is a partial patch and is merged key by key.** `{ style: { fontSize: 20 } }` changes only the font size; the other four style values keep their values (and their object identity). `{ style: {} }` changes nothing.
+- **`name`** is trimmed like everywhere else (`"  Hero "` becomes `"Hero"`) and must then be 1 to 100 characters. **`text`** may be empty and is at most 500 characters, and a patch that gives `text` to a rectangle or circle is refused as a whole ("A rectangle element cannot have text").
+- Colours must be `#rrggbb` or `transparent`; font size is 1 to 1000; font weight is a multiple of 100 from 100 to 900; border radius is 0 to 10 000. These are the same `LIMITS` the element schema uses.
+- Patchable today: geometry, opacity, `name`, `text` and the five `style` values. `id`, `type` and anything unknown are not.
 
 ## 5. Validation: where each check lives
 

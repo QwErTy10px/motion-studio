@@ -15,7 +15,7 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 - Delete, via the properties panel and a Delete/Backspace shortcut that ignores typing.
 - Disabled Preview and Export placeholders in the toolbar, and a timeline placeholder (no behaviour).
 
-**Phase 1.5, editor infrastructure (in progress, built in checkpoints).** The user approved this plan: creatable stores and sessions, stricter validation and a migration strategy, undo/redo with gesture transactions, IndexedDB persistence with autosave, project management and JSON import/export, editing of names, text and styles, a pinned Moveable, and CI. The checkpoints and the decisions behind them are summarised in `docs/ROADMAP.md` §1. **Checkpoints 1 (architecture and schema) and 2 (undo/redo with gesture transactions) are approved and pushed; Checkpoint 3 (element editing) has not started**; build only the checkpoint the user has approved, as always.
+**Phase 1.5, editor infrastructure (in progress, built in checkpoints).** The user approved this plan: creatable stores and sessions, stricter validation and a migration strategy, undo/redo with gesture transactions, IndexedDB persistence with autosave, project management and JSON import/export, editing of names, text and styles, a pinned Moveable, and CI. The checkpoints and the decisions behind them are summarised in `docs/ROADMAP.md` §1. **Checkpoints 1 (architecture and schema) and 2 (undo/redo with gesture transactions) are approved and pushed. Checkpoint 3 (element editing: name, text, colours, font and border radius) is built and awaiting approval**; build only the checkpoint the user has approved, as always.
 
 **Out of scope for Phase 1 and 1.5.** Do not build any of these, even partially, unless the user asks:
 
@@ -114,7 +114,7 @@ These are the single source of truth. `src/domain/types.ts` has the full header 
 - **Text:** at most 500 characters. Required on `text` and `button` elements, forbidden on `rectangle` and `circle`.
 - **Ids:** unique within a project. The project schema rejects a repeat, and an element's id is never changed or reused.
 - **Font weight:** 100 to 900 in steps of 100.
-- **Patches:** `elementPatchSchema` is `strictObject`, so unknown keys are rejected. `id` and `type` cannot be changed through a patch.
+- **Patches:** `elementPatchSchema` is `strictObject`, so unknown keys are rejected. `id` and `type` cannot be changed through a patch. It accepts geometry, opacity, `name`, `text` and a **partial** `style`, which is merged key by key (`{ style: { fontSize: 20 } }` keeps the other style values).
 - **Undefined in patches:** ignored. `{ x: undefined }` does not overwrite `x`.
 
 ## 6. Domain conventions

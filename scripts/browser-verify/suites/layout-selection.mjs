@@ -94,7 +94,7 @@ export async function run({ open, shot, check }) {
   check('canvas DOM order is back-to-front', JSON.stringify(domOrder) === JSON.stringify(['Rectangle 1', 'Circle 1', 'Text 1', 'Button 1']), JSON.stringify(domOrder))
   check('new element selected in layers', JSON.stringify(await selectedLayerNames(page)) === '["Button 1"]')
   check('new element selected on canvas', (await page.locator('[data-testid^="canvas-element-"][data-selected="true"]').getAttribute('aria-label')) === 'Button 1')
-  check('properties shows selected name', (await page.getByTestId('properties-summary').innerText()).includes('Button 1'))
+  check('properties shows selected name (in the Name field)', (await page.getByTestId('prop-name').inputValue()) === 'Button 1')
 
   // ── Rendering follows the data model ──────────────────────────────────
   const rect = canvasEl(page, 'Rectangle 1')
@@ -111,7 +111,7 @@ export async function run({ open, shot, check }) {
   await rect.click({ position: { x: 5, y: 5 } })
   check('canvas click selects element', (await rect.getAttribute('data-selected')) === 'true')
   check('canvas click highlights the layer row', JSON.stringify(await selectedLayerNames(page)) === '["Rectangle 1"]')
-  check('properties follows canvas selection', (await page.getByTestId('properties-summary').innerText()).includes('Rectangle 1'))
+  check('properties follows canvas selection', (await page.getByTestId('prop-name').inputValue()) === 'Rectangle 1')
 
   await page.locator('[data-testid^="layer-"]', { hasText: 'Circle 1' }).click()
   check('layer click selects canvas element', (await canvasEl(page, 'Circle 1').getAttribute('data-selected')) === 'true')

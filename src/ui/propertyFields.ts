@@ -11,12 +11,17 @@
  *      live in one place (`LIMITS` in src/domain/schema.ts) and the panel cannot disagree
  *      with the rest of the app. The domain's message is what the user sees.
  */
+import { elementHasText } from '../domain/projectValidation'
 import { fail, type Result } from '../domain/result'
+import type { CanvasElement, ElementStyle, ElementType } from '../domain/types'
 
-type PropertyKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'
+type ElementNumberKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'
+type StyleNumberKey = 'borderRadius' | 'fontSize'
 
 export interface PropertyField {
-  key: PropertyKey
+  key: ElementNumberKey | StyleNumberKey
+  /** `'style'` for values stored in `element.style` (sent as `{ style: { key: value } }`). Default: the element itself. */
+  scope?: 'style'
   /** Label shown above the input and used in error messages. */
   label: string
   /** Unit shown at the end of the input. */
@@ -56,6 +61,106 @@ export const PROPERTY_FIELDS: readonly PropertyField[] = [
   },
 ]
 
+/** Number fields stored in the element's style. They sit in the Appearance and Typography sections. */
+export const BORDER_RADIUS_FIELD: PropertyField = {
+  key: 'borderRadius',
+  scope: 'style',
+  label: 'Border radius',
+  unit: 'px',
+  toDisplay: (v) => formatNumber(v),
+  toStored: (v) => v,
+}
+export const FONT_SIZE_FIELD: PropertyField = {
+  key: 'fontSize',
+  scope: 'style',
+  label: 'Font size',
+  unit: 'px',
+  toDisplay: (v) => formatNumber(v),
+  toStored: (v) => v,
+}
+
+/** The number a field shows for this element. */
+export function readNumberField(element: CanvasElement, field: PropertyField): number {
+  return field.scope === 'style' ? element.style[field.key as StyleNumberKey] : element[field.key as ElementNumberKey]
+}
+
+// ───────────────────────── text, colour and choice fields ─────────────────────────
+
+export interface TextField {
+  key: 'name' | 'text'
+  label: string
+}
+
+export const NAME_FIELD: TextField = { key: 'name', label: 'Name' }
+
+/** A text element shows "Text"; a button calls the same value its "Label". */
+export function contentField(type: ElementType): TextField {
+  return { key: 'text', label: type === 'button' ? 'Label' : 'Text' }
+}
+
+export interface ColorField {
+  key: 'backgroundColor' | 'color'
+  label: string
+  /** Offer a "No fill" switch (the colour `transparent`). */
+  allowNone: boolean
+}
+
+export const BACKGROUND_FIELD: ColorField = { key: 'backgroundColor', label: 'Background', allowNone: true }
+export const TEXT_COLOR_FIELD: ColorField = { key: 'color', label: 'Text colour', allowNone: false }
+
+/**
+ * The weights offered in the font-weight list. The domain accepts every multiple of 100 from 100
+ * to 900 (`LIMITS.fontWeight`); a list can only offer fixed choices, so this one names them. A unit
+ * test checks the domain accepts every entry, so the two cannot drift apart unnoticed.
+ */
+export const FONT_WEIGHT_OPTIONS: readonly { value: number; label: string }[] = [
+  { value: 100, label: 'Thin (100)' },
+  { value: 200, label: 'Extra light (200)' },
+  { value: 300, label: 'Light (300)' },
+  { value: 400, label: 'Regular (400)' },
+  { value: 500, label: 'Medium (500)' },
+  { value: 600, label: 'Semibold (600)' },
+  { value: 700, label: 'Bold (700)' },
+  { value: 800, label: 'Extra bold (800)' },
+  { value: 900, label: 'Black (900)' },
+]
+
+type Update = (id: string, patch: unknown) => Result<void>
+
+/** Sends a name or text value to the domain. The domain trims names and checks every limit. */
+export function commitTextField(elementId: string, field: TextField, text: string, update: Update): Result<void> {
+  return update(elementId, { [field.key]: text })
+}
+
+/**
+ * Sends a colour to the domain. Surrounding spaces are removed here (a paste often brings them);
+ * whether what is left is a valid colour is the domain's decision.
+ */
+export function commitColorField(elementId: string, field: ColorField, text: string, update: Update): Result<void> {
+  return update(elementId, { style: { [field.key]: text.trim() } })
+}
+
+/** Sends one style value (for example the font weight) to the domain. */
+export function commitStyleValue<K extends keyof ElementStyle>(
+  elementId: string,
+  key: K,
+  value: ElementStyle[K],
+  update: Update,
+): Result<void> {
+  return update(elementId, { style: { [key]: value } })
+}
+
+/**
+ * Which groups of controls an element type has. Only relevant properties are shown:
+ *   - every element has a name, a position and size, opacity and a background;
+ *   - text and button elements also have content and typography;
+ *   - a circle has no corner radius, because it is always drawn fully round.
+ */
+export function visibleGroups(type: ElementType) {
+  const hasText = elementHasText(type)
+  return { content: hasText, typography: hasText, cornerRadius: type !== 'circle' }
+}
+
 /** Accepts "12", "-3.5", ".5", "7." and "+4". Rejects "", "abc", "1e3", "0x10", "1,5", "Infinity". */
 const NUMBER_TEXT = /^[+-]?(\d+\.?\d*|\.\d+)$/
 
@@ -85,7 +190,8 @@ export function commitFieldText(
   const parsed = parseNumberText(text, field.label)
   if (!parsed.ok) return parsed
 
-  const result = update(elementId, { [field.key]: field.toStored(parsed.value) })
+  const value = field.toStored(parsed.value)
+  const result = update(elementId, field.scope === 'style' ? { style: { [field.key]: value } } : { [field.key]: value })
   if (!result.ok && field.rejectionMessage) return fail(field.rejectionMessage)
   return result
 }
