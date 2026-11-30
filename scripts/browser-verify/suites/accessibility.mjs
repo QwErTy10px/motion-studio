@@ -152,10 +152,12 @@ export async function run({ open, shot, check }) {
     visited.push(info.id)
     if (!info.visible) withoutIndicator.push(info.id)
   }
-  const expected = ['toolbox-text', 'toolbox-rectangle', 'toolbox-circle', 'toolbox-button', 'prop-x', 'prop-y', 'prop-width', 'prop-height', 'prop-rotation', 'prop-opacity', 'delete-element']
+  const expected = ['undo-button', 'toolbox-text', 'toolbox-rectangle', 'toolbox-circle', 'toolbox-button', 'prop-x', 'prop-y', 'prop-width', 'prop-height', 'prop-rotation', 'prop-opacity', 'delete-element']
   const missing = expected.filter((id) => !visited.includes(id))
   check('Tab reaches the toolbox, every canvas element, every layer row, every property field and Delete', missing.length === 0 && visited.filter((id) => id.startsWith('canvas-element-')).length === 3 && visited.filter((id) => id.startsWith('layer-')).length === 3, `visited=${JSON.stringify(visited)} missing=${JSON.stringify(missing)}`)
-  check('the first thing Tab reaches is the toolbox (logical order)', visited[0] === 'toolbox-text', visited[0])
+  // The toolbar comes first in reading order. Undo is enabled here (elements were added), and Redo is disabled
+  // (nothing was undone), so Tab skips it. Then comes the toolbox.
+  check('Tab order is logical: toolbar Undo first (Redo is disabled and skipped), then the toolbox', visited[0] === 'undo-button' && visited[1] === 'toolbox-text', visited.slice(0, 2).join(', '))
   check('every keyboard-focused control shows a visible focus indicator', withoutIndicator.length === 0, JSON.stringify(withoutIndicator))
   check('Moveable handles are not in the tab order (keyboard users use the properties panel instead)', !visited.some((id) => id.includes('moveable')))
 

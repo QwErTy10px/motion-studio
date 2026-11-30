@@ -14,7 +14,7 @@
  * The toolbar and timeline have fixed heights; the middle row takes the rest. Every region that
  * can overflow scrolls inside itself, so the page never does.
  *
- * This component only arranges the regions, plus registers the global Delete/Backspace shortcut.
+ * This component only arranges the regions, plus registers the global keyboard shortcuts (Delete, Undo, Redo).
  */
 import { CanvasWorkspace } from './CanvasWorkspace'
 import { LayersPanel } from './LayersPanel'
@@ -22,10 +22,10 @@ import { PropertiesPanel } from './PropertiesPanel'
 import { TimelinePlaceholder } from './TimelinePlaceholder'
 import { Toolbar } from './Toolbar'
 import { Toolbox } from './Toolbox'
-import { useDeleteShortcut } from './useDeleteShortcut'
+import { useEditorShortcuts } from './useEditorShortcuts'
 
 export function EditorLayout() {
-  useDeleteShortcut()
+  useEditorShortcuts()
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-app text-ink">

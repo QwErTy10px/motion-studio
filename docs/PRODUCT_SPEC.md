@@ -30,7 +30,7 @@ Phase 1 delivers the **static editor**: everything needed to build a layout, wit
 
 ### Out of scope (not built, do not start without a decision)
 
-Playback, timeline, keyframes and animation engine · undo/redo · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · editing text content, names or colours · mobile layout.
+Playback, timeline, keyframes and animation engine · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · editing text content, names or colours · mobile layout.
 
 ## 4. Functional requirements
 
@@ -75,7 +75,7 @@ Each requirement has an ID so tests and the roadmap can refer to it. "Verified b
 | PR-1 | Shows X, Y, Width, Height, Rotation (degrees) and Opacity (percent) of the selected element, and its name and type. | B `properties` |
 | PR-2 | A valid number is applied immediately while typing. Handles and canvas follow. | B `properties` |
 | PR-3 | An invalid entry is **not applied**. The field is marked invalid and a message says why ("X must be a number", "Width must be at least 1", "Opacity must be between 0 and 100%"). | U `propertyFields`; B `properties` |
-| PR-4 | Leaving a field, or pressing Escape, discards the draft and shows the stored value. Enter commits and leaves. | B `properties` |
+| PR-4 | Leaving a field discards the draft and shows the stored value. Enter commits and leaves. **Escape restores the value from before the editing session began** (it undoes what was applied while typing). | B `properties`, `history` |
 | PR-5 | While typing, the text is never rewritten (typing `12.` stays `12.`). | B `properties` |
 | PR-6 | Gestures update the numbers live, and changing selection discards any half-typed value. | B `properties`, `transforms` |
 | PR-7 | Opacity is shown as 0–100 % and stored as 0–1. | U `propertyFields` |
@@ -129,7 +129,24 @@ These make the project data trustworthy before it can be saved, imported or chan
 | DI-8 | `react-moveable` is pinned to an exact version. | U `uiBoundary` |
 | DI-9 | Replacing the whole project through the `loadProject` command validates it first and changes nothing if it is refused. If the selected element is not in the new project, the selection is cleared. | U `createEditorCommands` |
 
-The remaining Phase 1.5 behaviour (undo/redo, saving, project management, element editing) gets its own requirement IDs when each checkpoint is built.
+### 4.9 Undo and redo (Phase 1.5, Checkpoint 2)
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| HIS-1 | Adding, deleting and changing elements (by the properties panel, or by dragging, resizing or rotating) can be undone and redone. Undo restores the project and the selection. | U `editorHistory`, `history`; B `history` |
+| HIS-2 | A new change after an undo clears what could be redone. Selecting an element is not a change and creates no step. | U `editorHistory`; B `history` |
+| HIS-3 | A refused change, and a change that leaves the project as it was, create no step. | U `editorHistory`, `history`; B `history` |
+| HIS-4 | One whole drag, resize or rotation is exactly one step, however many mouse moves it has. A click, a drag that ends where it began, and a cancelled gesture create no step. Undo and redo restore the exact geometry, with no drift over repeated gestures. | U `editorHistory`; B `history` |
+| HIS-5 | Escape during a drag, resize or rotation puts the element back and ends the gesture; mouse movement before release is ignored. | B `history` |
+| HIS-6 | Editing one property field, from focus to leaving it, is one step, however many keystrokes. Escape restores the value from before the edit. Unchanged and invalid entries create no step. | B `history` |
+| HIS-7 | Undo and redo have toolbar buttons (disabled when there is nothing to do; the tooltip names the step) and the shortcuts Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y and the Cmd equivalents. The shortcuts never act while the user types in a field, so the browser's own text undo works there. | U `shortcuts`; B `history`, `accessibility` |
+| HIS-8 | At most 100 steps are kept (the oldest are dropped). Each editor session has its own history. Loading a project clears it. | U `editorHistory` |
+| HIS-9 | After undo or redo the selection never points at a missing element. | U `editorHistory`; B `history` |
+| HIS-10 | A group of changes can be made one step (`runInTransaction`), and is rolled back as a whole if it fails. Gestures and fields use the same mechanism; it is how a future animation or AI batch becomes one step. | U `editorHistory` |
+
+History is kept in memory only. It is lost when the page is reloaded (see ROADMAP).
+
+The remaining Phase 1.5 behaviour (saving, project management, element editing) gets its own requirement IDs when each checkpoint is built.
 
 ## 5. Non-functional requirements
 
@@ -139,7 +156,7 @@ The remaining Phase 1.5 behaviour (undo/redo, saving, project management, elemen
 | Architecture | UI contains no state logic; domain has no UI dependencies. | Enforced by tests |
 | Performance | Dragging stays well inside a 16 ms frame budget for typical sizes. | 4–8 ms per mouse move at 24–300 elements (production build, this machine). See ARCHITECTURE §10 |
 | Browser support | Current Chromium-based browsers. | Tested in Edge only |
-| Size | Initial bundle under a few hundred kB gzip. | 178 kB gzip; Vite warns at 500 kB minified |
+| Size | Initial bundle under a few hundred kB gzip. | 180 kB gzip; Vite warns at 500 kB minified |
 
 ## 6. Acceptance for Phase 1
 

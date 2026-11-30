@@ -12,11 +12,12 @@
  *
  * Each keystroke is validated by `commitFieldText` (which asks the domain). A valid number is
  * applied immediately, so the canvas follows as you type. An invalid one is NOT applied; the field
- * is marked and the message explains why. Leaving the field (blur) or pressing Escape throws the
- * draft away and shows the stored value again.
+ * is marked and the message explains why. Leaving the field (blur) throws the draft away and shows
+ * the stored value. Pressing Escape does the same AND undoes what this editing session applied, so
+ * the value from before the edit comes back (see UNDO below).
  */
-import { useId, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import { updateElement } from '../state/editorCommands'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react'
+import { beginTransaction, cancelTransaction, endTransaction, updateElement } from '../state/editorCommands'
 import { commitFieldText, type PropertyField } from './propertyFields'
 
 interface Props {
@@ -32,6 +33,24 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
   const inputId = useId()
   const errorId = `${inputId}-error`
 
+  // UNDO. One focus-to-blur editing session is ONE undo step, however many keystrokes it holds:
+  // focusing opens a transaction, leaving or Enter closes it (recording one step if the value
+  // changed), and Escape cancels it, which puts back the value from before editing began.
+  const editing = useRef(false)
+  const finishEditing = () => {
+    if (!editing.current) return
+    editing.current = false
+    endTransaction()
+  }
+  // If the field disappears while focused (the selection changed), browsers may not send a blur.
+  useEffect(() => finishEditing, [])
+
+  const handleFocus = (event: FocusEvent<HTMLInputElement>) => {
+    event.currentTarget.select()
+    beginTransaction(`Edit ${field.label}`)
+    editing.current = true
+  }
+
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const text = event.target.value
     setDraft(text)
@@ -44,9 +63,19 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
     setError(null)
   }
 
+  const handleBlur = () => {
+    finishEditing()
+    revert()
+  }
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') event.currentTarget.blur()
     if (event.key === 'Escape') {
+      // Cancel first, so the blur that follows finds nothing left to finish.
+      if (editing.current) {
+        editing.current = false
+        cancelTransaction()
+      }
       revert()
       event.currentTarget.blur()
     }
@@ -69,9 +98,9 @@ export function PropertyInput({ elementId, field, storedValue }: Props) {
           aria-invalid={error !== null}
           aria-describedby={error ? errorId : undefined}
           onChange={handleChange}
-          onBlur={revert}
+          onBlur={handleBlur}
           onKeyDown={handleKeyDown}
-          onFocus={(event) => event.currentTarget.select()}
+          onFocus={handleFocus}
           className={`h-8 w-full rounded-md border bg-raised pl-2 pr-7 text-[12px] tabular-nums text-ink transition-colors focus:bg-app ${
             error
               ? 'border-danger focus:border-danger focus-visible:outline-danger'

@@ -75,7 +75,7 @@ describe('UI layer boundary', () => {
     // Importing the session (or building their own commands) elsewhere would be a second way in.
     const importers = uiFiles
       .filter(([, source]) =>
-        importedModules(source).some((module) => /state\/(appSession|session|projectStore|editorStore|createEditorCommands)$/.test(module)),
+        importedModules(source).some((module) => /state\/(appSession|session|projectStore|editorStore|historyStore|createEditorCommands)$/.test(module)),
       )
       .map(([path]) => path)
     expect(importers).toEqual(['./useStores.ts'])

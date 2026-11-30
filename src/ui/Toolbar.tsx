@@ -1,11 +1,12 @@
 /**
  * Top toolbar: app identity, project name and canvas size on the left,
- * and the Preview / Export placeholders on the right.
+ * and the Undo / Redo buttons and the Preview / Export placeholders on the right.
  *
  * Preview and Export are intentionally DISABLED: playback and code export are
  * not part of Phase 1. They are shown so the layout is final.
  */
 import { Clapperboard, Download, Play } from 'lucide-react'
+import { HistoryButtons } from './HistoryButtons'
 import { useProjectStore } from './useStores'
 
 const COMING_LATER = 'Coming in a later phase'
@@ -34,6 +35,8 @@ export function Toolbar() {
       </div>
 
       <div className="flex items-center gap-2">
+        <HistoryButtons />
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         <button
           type="button"
           disabled

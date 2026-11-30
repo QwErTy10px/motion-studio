@@ -11,6 +11,7 @@
 import type { MotionProject } from '../domain/types'
 import { createEditorCommands, type EditorCommands, type EditorStores } from './createEditorCommands'
 import { createEditorStore } from './editorStore'
+import { createHistoryStore } from './historyStore'
 import { createProjectStore } from './projectStore'
 
 export interface EditorSession {
@@ -21,12 +22,15 @@ export interface EditorSession {
 export interface SessionOptions {
   /** Start from this project instead of an empty one. It is trusted, not validated (see `replaceProject`). */
   initialProject?: MotionProject
+  /** How many undo steps to keep (default 100). */
+  historyLimit?: number
 }
 
 export function createEditorSession(options: SessionOptions = {}): EditorSession {
   const stores: EditorStores = {
     project: createProjectStore(options.initialProject),
     editor: createEditorStore(),
+    history: createHistoryStore(), // each session has its own history
   }
-  return { stores, commands: createEditorCommands(stores) }
+  return { stores, commands: createEditorCommands(stores, { historyLimit: options.historyLimit }) }
 }

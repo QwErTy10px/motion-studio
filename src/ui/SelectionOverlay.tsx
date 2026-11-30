@@ -13,10 +13,15 @@
  *
  * Gestures use the same transform convention as the data model (types.ts):
  *   transform: translate(x, y) rotate(rotation), origin 50% 50%.
+ *
+ * UNDO. One whole drag, resize or rotation is ONE undo step, however many mouse moves it has.
+ * Each gesture's start handler opens a history transaction, its end handler closes it (which
+ * records a single step only if the element really ended up somewhere else), and Escape during a
+ * gesture cancels it, putting the element back where it started. See `state/history.ts`.
  */
-import { useLayoutEffect, useRef, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, type PointerEvent } from 'react'
 import Moveable from 'react-moveable'
-import { updateElement } from '../state/editorCommands'
+import { beginTransaction, cancelTransaction, endTransaction, updateElement } from '../state/editorCommands'
 import { roundGeometryPatch, type GeometryPatch } from './geometry'
 import { useSelectedElement } from './useSelectedElement'
 
@@ -38,6 +43,47 @@ export function SelectionOverlay({ container }: Props) {
     moveableRef.current?.updateRect()
   }, [element])
 
+  // The gesture in progress, if any. `cancelled` is set by Escape: the transaction is already rolled
+  // back, so any further mouse movement before the button is released must be ignored.
+  const gesture = useRef<{ cancelled: boolean } | null>(null)
+
+  const startGesture = (label: string) => {
+    gesture.current = { cancelled: false }
+    beginTransaction(label)
+  }
+  const finishGesture = () => {
+    const current = gesture.current
+    gesture.current = null
+    if (current && !current.cancelled) endTransaction()
+  }
+
+  // Escape cancels the gesture. We roll the project back, then ask Moveable to stop dragging so its
+  // handles do not keep following the mouse.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const current = gesture.current
+      if (event.key !== 'Escape' || !current || current.cancelled) return
+      current.cancelled = true
+      cancelTransaction()
+      moveableRef.current?.stopDrag()
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // If the overlay goes away or moves to another element in the middle of a gesture (the element was
+  // deleted, the selection changed), close the transaction, so none can be left open.
+  const elementId = element?.id
+  useEffect(
+    () => () => {
+      const current = gesture.current
+      gesture.current = null
+      if (current && !current.cancelled) endTransaction()
+    },
+    [elementId],
+  )
+
   if (!element) return null
 
   // Moveable accepts a CSS selector and resolves it itself AFTER React has committed the DOM.
@@ -52,6 +98,7 @@ export function SelectionOverlay({ container }: Props) {
    * that would flood the console while dragging past a limit.
    */
   const apply = (patch: GeometryPatch) => {
+    if (gesture.current?.cancelled) return
     updateElement(element.id, roundGeometryPatch(patch))
   }
 
@@ -91,6 +138,7 @@ export function SelectionOverlay({ container }: Props) {
         checkResizableError={false}
         // --- Move ---
         onDragStart={(event) => {
+          startGesture('Move')
           // Tell Moveable where the element currently is (our x, y), so its deltas start from the stored value.
           event.set([element.x, element.y])
         }}
@@ -98,8 +146,10 @@ export function SelectionOverlay({ container }: Props) {
           const [x, y] = event.beforeTranslate
           apply({ x, y })
         }}
+        onDragEnd={finishGesture}
         // --- Resize (works at any rotation) ---
         onResizeStart={(event) => {
+          startGesture('Resize')
           // Resize around the element's own (rotated) box, matching `transform-origin: 50% 50%`.
           event.setOrigin(['%', '%'])
           // Resizing from a left/top handle also moves the box. Moveable reports that move through
@@ -111,13 +161,16 @@ export function SelectionOverlay({ container }: Props) {
           const [x, y] = event.drag.beforeTranslate
           apply({ width: event.width, height: event.height, x, y })
         }}
+        onResizeEnd={finishGesture}
         // --- Rotate ---
         onRotateStart={(event) => {
+          startGesture('Rotate')
           event.set(element.rotation)
         }}
         onRotate={(event) => {
           apply({ rotation: event.beforeRotation })
         }}
+        onRotateEnd={finishGesture}
       />
     </div>
   )

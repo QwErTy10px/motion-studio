@@ -11,4 +11,15 @@
  */
 import { appSession } from './appSession'
 
-export const { addElement, updateElement, selectElement, deleteElement, deleteSelectedElement } = appSession.commands
+export const {
+  addElement,
+  updateElement,
+  selectElement,
+  deleteElement,
+  deleteSelectedElement,
+  undo,
+  redo,
+  beginTransaction,
+  endTransaction,
+  cancelTransaction,
+} = appSession.commands

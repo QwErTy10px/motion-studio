@@ -14,6 +14,7 @@
 import { useStore } from 'zustand'
 import { appSession } from '../state/appSession'
 import type { EditorState } from '../state/editorStore'
+import type { HistoryState } from '../state/history'
 import type { ProjectState } from '../state/projectStore'
 
 export function useProjectStore<T>(selector: (state: ProjectState) => T): T {
@@ -22,4 +23,9 @@ export function useProjectStore<T>(selector: (state: ProjectState) => T): T {
 
 export function useEditorStore<T>(selector: (state: EditorState) => T): T {
   return useStore(appSession.stores.editor, selector)
+}
+
+/** The undo/redo stacks, for the toolbar buttons (is there anything to undo, and what would it undo). */
+export function useHistoryStore<T>(selector: (state: HistoryState) => T): T {
+  return useStore(appSession.stores.history, selector)
 }

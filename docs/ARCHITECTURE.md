@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework). Later Phase 1.5 checkpoints (undo/redo, persistence, project management, element editing) are not built yet and are described only where noted.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) and Checkpoint 2 (undo/redo with gesture transactions). Later Phase 1.5 checkpoints (persistence, project management, element editing) are not built yet and are described only where noted.
 
 ## 1. Layers at a glance
 
@@ -52,8 +52,10 @@ A fourth layer, `src/persistence/` (saving to the browser's IndexedDB), is **res
 |---|---|
 | `projectStore.ts` | `createProjectStore(initialProject?)`: a Zustand store holding the saved document (`project`). Actions: `addElement`, `updateElement`, `removeElement`, `replaceProject`. |
 | `editorStore.ts` | `createEditorStore()`: a Zustand store for temporary UI state: `selectedElementId`. Never saved or exported. |
-| `createEditorCommands.ts` | `createEditorCommands(stores)`: builds the commands for one set of stores: `addElement(type)`, `updateElement(id, patch)`, `selectElement(id \| null)`, `deleteElement(id)`, `deleteSelectedElement()`. The real logic and the documentation of each command live here. |
-| `session.ts` | `createEditorSession({ initialProject? })`: creates both stores and their commands together. This is the unit that can exist more than once. |
+| `historyStore.ts` | `createHistoryStore()`: holds the undo and redo stacks (and the open transaction) where React can subscribe to them. Data only. |
+| `history.ts` | **Pure** undo/redo rules: `recordChange`, `beginTransaction`, `endTransaction`, `cancelTransaction`, `undoStep`, `redoStep`, `sameData`. No stores, no React. |
+| `createEditorCommands.ts` | `createEditorCommands(stores)`: builds the commands for one set of stores: `addElement(type)`, `updateElement(id, patch)`, `selectElement(id \| null)`, `deleteElement(id)`, `deleteSelectedElement()`, `loadProject(input)`, `undo()`, `redo()`, `beginTransaction(label)`, `endTransaction()`, `cancelTransaction()`, `runInTransaction(label, run)`. The real logic and the documentation of each command live here. |
+| `session.ts` | `createEditorSession({ initialProject?, historyLimit? })`: creates the three stores (project, editor, history) and their commands together. This is the unit that can exist more than once. |
 | `appSession.ts` | The **one** session the running app uses. The only module-level session. |
 | `editorCommands.ts` | The commands as plain functions bound to the app session. This is what UI code imports: `addElement('circle')`, and so on. |
 | `stateBoundary.test.ts` | Architecture test: no React, no UI, no browser globals in `src/state/`. |
@@ -66,7 +68,7 @@ Both stores come from factory functions built on `zustand/vanilla`, which is Zus
 - **The app creates one** in `appSession.ts`. `editorCommands.ts` binds its commands, and `src/ui/useStores.ts` subscribes React to its stores. Those are the only two readers of it (a boundary test enforces this), so UI code did not have to change beyond one import line per file.
 - **The state layer has no React in it**, so the same code runs in Node. `stateBoundary.test.ts` enforces that.
 
-A session is the natural place to hang more per-project state. Undo history and save status will be created there too (Checkpoints 2 and 4).
+A session is the natural place to hang more per-project state. The undo history is created there (Checkpoint 2), so each session has its own; save status will be too (Checkpoint 4).
 
 `replaceProject(project)` swaps in a whole project. It does not validate, on purpose: data from outside goes through `parseProject` first, and restoring an earlier state (undo) must keep that state's object identity so unchanged elements are not re-rendered.
 
@@ -79,7 +81,7 @@ A session is the natural place to hang more per-project state. Undo history and 
 | Reset on reload | No (once saved) | Yes |
 | Example | Element positions | Which element is selected |
 
-Keeping them apart means a saved file never contains UI state, and undo/redo (later) can track the document alone.
+Keeping them apart means a saved file never contains UI state. Undo/redo tracks the document plus the selection, and the selection lives only in the history entries, never in the project.
 
 ### Stores contain no business rules
 
@@ -95,26 +97,68 @@ Some actions touch both stores. For example, `addElement(type)`:
 
 Putting this sequence in one command means no component has to remember it.
 
+### Undo/redo history and transactions
+
+**Snapshot history.** Every undoable change remembers the editor as it was *before* the change: the whole project plus which element was selected. Undo puts that snapshot back. Because the project is immutable (each edit makes a new object that shares everything unchanged), keeping up to 100 snapshots is cheap, and restoring one cannot go wrong the way a hand-written "reverse this edit" can. Any future kind of change (keyframes, AI batches) is undoable with no new undo code.
+
+The rules are **pure functions** in `history.ts`, tested without any store. `historyStore.ts` only holds their result (so the Undo and Redo buttons can subscribe to it), and `createEditorCommands.ts` applies them to the stores:
+
+```
+ past    [oldest ... newest]   <- Undo restores the newest
+ future  [... newest]          <- Redo restores the newest; any new change empties it
+ open    the transaction in progress, or null
+```
+
+**What records a step.** Each document command (`addElement`, `deleteElement`, `updateElement`) is wrapped by a helper that takes a snapshot, runs the change, and calls `recordChange`. A failed command records nothing. So does one whose result equals the project it started from (`sameData` compares by value, and immutable updates share unchanged parts, so this is cheap). Selecting is not wrapped, so it never creates a step.
+
+**Transactions: one gesture, one step.** A drag makes dozens of updates and typing "120" makes three, but each should be ONE undo step:
+
+1. `beginTransaction(label)` remembers the starting snapshot.
+2. Updates made while it is open are applied to the project immediately (so the canvas and the numbers follow the mouse) but nothing is recorded.
+3. `endTransaction()` records ONE step, if the project really changed. A click, or a drag that ends where it began, records nothing.
+4. `cancelTransaction()` puts the starting snapshot back and records nothing (Escape).
+
+Safety rules, so a transaction can never be stranded: beginning a transaction ends one still open; a document command that is not part of a gesture (add, delete, load) ends the open one first; the overlay and the property fields end theirs when they unmount. `undo` and `redo` are *refused* while one is open (they would otherwise cut a drag in two), which a button click or a field blur cannot hit, because the blur ends the edit first.
+
+`runInTransaction(label, run)` is the same mechanism for code: all of `run`'s changes become one step, and a failed or throwing `run` is rolled back as a whole. Commands that normally close a transaction (add, delete) join it instead. This is how a future animation action or an AI batch becomes one undoable operation.
+
+**Loading a project** (`loadProject`) clears the history: a different document must not be reachable with Undo.
+
+**The gesture lifecycle in `SelectionOverlay`:**
+
+```
+mouse down on a handle   -> Moveable onDragStart / onResizeStart / onRotateStart -> beginTransaction('Move' | 'Resize' | 'Rotate')
+mouse move (many times)  -> onDrag / onResize / onRotate -> updateElement   (applied, not recorded)
+mouse up                 -> onDragEnd / onResizeEnd / onRotateEnd -> endTransaction   (one step, or none)
+Escape                   -> window keydown -> cancelTransaction + moveable.stopDrag()   (element back, nothing recorded)
+unmount / selection gone -> effect cleanup -> endTransaction
+```
+
+After Escape the overlay ignores further `onDrag` events until the button is released, so even if Moveable kept reporting movement the element would not follow. The browser suite proves Moveable does honour `stopDrag()` in this version (0.56.0): the handles stay on the element and a new drag works.
+
+**Property fields.** Focus opens a transaction named "Edit X", every valid keystroke is applied live as before, and leaving the field or Enter closes it (one step, or none if the value ended up unchanged). Escape cancels it, which restores the value from before the edit (PR-4). Switching fields is blur then focus, so each field is its own step. Ctrl+Z inside a field is left to the browser (native text undo).
+
 ## 3b. UI layer (`src/ui/`)
 
 | File | Responsibility |
 |---|---|
-| `EditorLayout.tsx` | Arranges the six regions (toolbar, toolbox, canvas, layers + properties, timeline placeholder) so they fill the window with no page scroll. Registers the Delete/Backspace shortcut. Holds no state. |
-| `Toolbar.tsx` | App name, project name, canvas size; disabled Preview and Export placeholders. |
+| `EditorLayout.tsx` | Arranges the six regions (toolbar, toolbox, canvas, layers + properties, timeline placeholder) so they fill the window with no page scroll. Registers the keyboard shortcuts. Holds no state. |
+| `Toolbar.tsx` | App name, project name, canvas size; the Undo and Redo buttons; disabled Preview and Export placeholders. |
+| `HistoryButtons.tsx` | The Undo and Redo buttons. Reads whether there is anything to undo (and its name) and calls `undo` / `redo`. |
 | `Toolbox.tsx` | One button per element type. Calls `addElement(type)`. |
 | `CanvasWorkspace.tsx` | Scrollable work area. Holds the unclipped **frame**, which holds the clipped **stage** (the 960×540 artboard) and the selection overlay. Renders every element in array order. Pointer-down on empty space calls `selectElement(null)`. |
 | `CanvasElementView.tsx` | Draws one element (`memo`). Pointer-down or Enter/Space calls `selectElement(id)`. |
-| `SelectionOverlay.tsx` | The **only** file that imports `react-moveable`. Draws drag/resize/rotate handles and turns gestures into `updateElement` commands. |
+| `SelectionOverlay.tsx` | The **only** file that imports `react-moveable`. Draws drag/resize/rotate handles and turns gestures into `updateElement` commands, wrapped in a history transaction per gesture (Escape cancels it). |
 | `LayersPanel.tsx` | Lists elements front-first; a row (`LayerRow`, memoised on primitive props) click calls `selectElement(id)`. |
 | `PropertiesPanel.tsx` | Edits X, Y, width, height, rotation, opacity of the selected element, and deletes it. |
-| `PropertyInput.tsx` | One number field: temporary draft text and error in local state; the real value comes from the store. |
+| `PropertyInput.tsx` | One number field: temporary draft text and error in local state; the real value comes from the store. One focus-to-blur session is one history transaction; Escape cancels it. |
 | `TimelinePlaceholder.tsx` | Reserves space for the future timeline. No behaviour. |
 | `propertyFields.ts` | Pure: field definitions, text → number parsing, display ↔ stored units (opacity %), and `commitFieldText`, which sends the number to `updateElement`. |
-| `shortcuts.ts` | Pure: the rules for when Delete/Backspace may delete (never while typing). |
-| `useDeleteShortcut.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`. |
+| `shortcuts.ts` | Pure: `matchEditorShortcut` says whether a key press is delete, undo or redo (never while typing). |
+| `useEditorShortcuts.ts` | Wires `shortcuts.ts` to the window and calls `deleteSelectedElement`, `undo` or `redo`. |
 | `geometry.ts` | Pure: rounds gesture numbers to 2 decimals. |
 | `pointer.ts` | Pure: whether a press on the workspace should clear the selection (not on a scrollbar, not a right-click). |
-| `useStores.ts` | The hooks `useProjectStore(selector)` and `useEditorStore(selector)`: how components **read** the app session's stores. The only UI file allowed to import the session. |
+| `useStores.ts` | The hooks `useProjectStore(selector)`, `useEditorStore(selector)` and `useHistoryStore(selector)`: how components **read** the app session's stores. The only UI file allowed to import the session. |
 | `useSelectedElement.ts` | Hook: the selected element (selection from the editor store, data from the project store). |
 | `elementCss.ts` | Pure: `CanvasElement` → CSS (`translate(x, y) rotate(deg)` from `left:0; top:0`). |
 | `layerOrder.ts` | Pure: reverses `elements` for the layers list. |
@@ -174,18 +218,18 @@ While a field is not being edited it shows the store's value, so canvas drags up
 2. The display unit is converted to the stored unit (opacity 0–100 % → 0–1).
 3. The number is passed to `updateElement`. The **domain** decides whether it is in range, using `LIMITS`. The panel contains no limits of its own, so it cannot disagree with the rest of the app.
 
-A valid value is applied immediately; an invalid one is not applied, and the field shows the message. Leaving the field or pressing Escape discards the draft and shows the stored value. The inputs are keyed by element id, so changing the selection also discards any draft.
+A valid value is applied immediately; an invalid one is not applied, and the field shows the message. Leaving the field discards the draft and shows the stored value. Pressing Escape does the same and also **cancels the editing session's transaction**, so the value from before the edit comes back (see "Undo and redo" below). The inputs are keyed by element id, so changing the selection also discards any draft.
 
-### Delete shortcuts
+### Keyboard shortcuts
 
-`useDeleteShortcut` listens for `keydown` on the window and applies `isDeleteShortcut` (`shortcuts.ts`). It ignores the key when the target is an input, textarea, select or contenteditable, when Ctrl/Meta/Alt is held, during IME composition, and on auto-repeat. It then calls the `deleteSelectedElement` command. The Delete button in the properties panel calls `deleteElement` instead of the shortcut.
+`useEditorShortcuts` listens for `keydown` on the window and asks `matchEditorShortcut` (`shortcuts.ts`) what the key is: Delete/Backspace, Undo (Ctrl or Cmd+Z) or Redo (Ctrl or Cmd+Shift+Z, Ctrl+Y). It ignores every one of them when the target is an input, textarea, select or contenteditable (so the browser's own text undo keeps working in a field), during IME composition, and on auto-repeat. Delete also ignores any Ctrl/Meta/Alt combination, and undo and redo ignore Alt. It then calls `deleteSelectedElement`, `undo` or `redo`, and swallows the key only if the command did something. The Delete button in the properties panel calls `deleteElement` instead of the shortcut.
 
 ### Known limitations
 
 The full list, with technical debt and suggested fixes, is in [ROADMAP.md](ROADMAP.md). The ones that shape this layer:
 
 - The stage is shown at 100% (no zoom or fit-to-window). When the window is smaller than the stage plus its margins, the workspace scrolls inside itself.
-- Gestures write to the store on every mouse move, with no batching (TD-1). That is fast enough, but each move is a store update, which matters once undo/redo exists (a whole drag should become one undo step).
+- Gestures still write to the store on every mouse move (fast enough, see section 10), but a history transaction around each gesture makes the whole drag one undo step (TD-1, resolved).
 - Rotation is stored as given (it is not wrapped to ±180°), up to ±3600°. A drag that would exceed a limit is rejected silently.
 - Failed commands from buttons are logged to the console only. There is no notification UI yet.
 - Drag handles are pointer-only. There is no snapping, no Shift to keep aspect ratio and no multi-select.
@@ -335,6 +379,7 @@ The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives
 | `deletion` | Delete/Backspace, never while typing, the button, repeated and empty-selection presses. |
 | `transforms` | Move, resize (all 8 handles, grow and shrink) and rotate at many angles, repeated gestures, rejected gestures, selection changes, clipping. Expected values are computed independently from geometry. |
 | `robustness` | A scrolled workspace, window resizing, scrollbar and right-click presses, extreme positions. |
+| `history` | Undo and redo: toolbar buttons and tooltips, shortcuts (including the Cmd keys), a whole drag, resize or rotation as exactly one step with exact restored geometry, clicks and no-op drags creating nothing, Escape cancelling a gesture, an interrupted gesture, property-field editing as one step, native text undo left alone. |
 | `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in three states. |
 | `screenshots` | Not a test. Opt-in (`npm run screenshots`); writes the images in `docs/images/`. |
 
@@ -407,11 +452,13 @@ Still missing: the schema and operations above; a timeline UI; the selection ove
 
 ### Undo and redo
 
-- The project is immutable, so the simplest correct history is a **stack of previous project objects**. Structural sharing means unchanged elements are not copied, so 100 snapshots are cheap. (Immer's `produceWithPatches` is an alternative that stores small patches instead.)
-- Recording happens in the one place every change passes through: `apply()` in `projectStore` (or in the commands).
-- **Gestures need a start and an end** so a whole drag is one undo step. Today Moveable events each write to the store (TD-1). The fix is `beginGesture` / `endGesture` commands, called from Moveable's start/end events, with all writes in between coalesced into one history entry.
-- Selection is not part of history (it is in `editorStore`).
-- An AI or MCP action that changes several things should also be one history step, which the same transaction mechanism provides.
+**Built in Phase 1.5 Checkpoint 2** (see "Undo/redo history and transactions" in section 3).
+
+- History is a **stack of previous snapshots** (project plus selection). Structural sharing means unchanged elements are not copied, so 100 snapshots are cheap. Alternatives considered and rejected: Immer patches (every operation must produce correct inverse patches), per-operation undo functions (duplicate logic that goes stale), and a library such as `zundo` (a new dependency, and we still needed transactions).
+- Recording happens in the commands, which every change passes through.
+- Gestures use `beginTransaction` / `endTransaction` / `cancelTransaction` from Moveable's start, end and Escape. Selection is saved in each snapshot only so Undo can restore it; it is never part of the project.
+- An AI or MCP action, or an animation edit, that changes several things becomes one step with `runInTransaction`. Playback should not run while a transaction is open.
+- History is in memory only and is cleared on reload. Persisting it is not planned (ROADMAP).
 
 ### AI and MCP
 
@@ -437,6 +484,8 @@ Measured with `npm run perf:browser`: production build, a real mouse drag of one
 
 **Re-measured after Phase 1.5 Checkpoint 1**, which made every update validate the whole element (not just the patch) on every mouse move: 4.36 ms at 24 elements, 5.64 ms at 100 and 6.83 ms at 300, with 0 other elements touched and about 2.2 to 2.5 ms of JavaScript. That is within the range above, so the extra check costs nothing measurable at these sizes. (One run; the machine and run-to-run noise are about ±0.5 ms.)
 
+**Re-measured after Phase 1.5 Checkpoint 2** (undo/redo, gesture transactions). During a gesture an update only checks whether a transaction is open, so the overhead should be nil, and a same-session A/B confirmed it: three runs each at 300 elements, with and without the Checkpoint 2 changes (the working tree stashed for the baseline), gave 8.7 to 9.2 ms per move with the change and 8.4 to 9.6 ms without, with JavaScript 3.2 to 3.5 ms in both. The machine was slower that day than for the numbers above (the same baseline code gave about 9 ms at 300 elements, against 6.3 to 6.8 ms earlier), so compare only within a session. 0 other elements touched at every size.
+
 What the review found and changed:
 
 - **Layer rows re-rendered on every mouse move.** The row received the whole element object, which changes whenever x or y changes. Rows now take only name, type and selection (primitives) and are `memo`'d (`LayerRow`). At 300 elements, task time per move fell from 12.1 ms to about 6.3 ms and JavaScript time from 6.6 ms to 2.3 ms, and JavaScript time no longer grows with the number of elements. (Single baseline run versus two final runs.)
@@ -448,11 +497,11 @@ Remaining cost and limits:
 - The workspace still loops over every element on each change (memoised children skip rendering, the loop remains). It is cheap at 300 elements and would matter beyond roughly a thousand (TD-12).
 - `StrictMode` doubles renders in the development server, so development timings look worse than production. Measure production.
 - Layout and style recalculation is about 0.4 to 0.6 ms per move and does not depend on element count.
-- Gestures update the store on every move without batching (TD-1). That is acceptable for speed and is a problem only for undo.
+- Gestures update the store on every move; a history transaction makes the whole gesture one undo step without batching the writes (TD-1, resolved).
 
 ## 11. Bundle size
 
-`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **567 kB minified, 178 kB gzip**. `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **574 kB minified, 180 kB gzip** (it was 567 and 178 before Checkpoint 2; the per-package table below was measured at 567 kB and has not been re-run). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
 
 | Contributor | Minified | Share |
 |---|---|---|
