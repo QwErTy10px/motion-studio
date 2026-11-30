@@ -49,11 +49,11 @@ describe('state layer boundary', () => {
     expect(source, path).not.toMatch(/\b(window|document|localStorage|sessionStorage|indexedDB)\b\s*[.[]/)
   })
 
-  it('only editorCommands.ts reads the app session (everything else is handed its stores)', () => {
+  it('only editorCommands.ts and persistenceCommands.ts read the app session (everything else is handed its stores)', () => {
     const importers = stateFiles
       .filter(([, source]) => importStatements(source).some(({ module }) => module === './appSession'))
       .map(([path]) => path)
-    expect(importers).toEqual(['./editorCommands.ts'])
+    expect(importers).toEqual(['./editorCommands.ts', './persistenceCommands.ts'])
   })
 })
 

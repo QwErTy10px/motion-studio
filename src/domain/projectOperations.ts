@@ -14,7 +14,7 @@
  */
 import { produce } from 'immer'
 import { fail, ok, type Result } from './result'
-import { canvasElementSchema, elementPatchSchema, firstErrorMessage, type ElementPatch } from './schema'
+import { canvasElementSchema, elementPatchSchema, firstErrorMessage, LIMITS, type ElementPatch } from './schema'
 import type { CanvasElement, ElementStyle, MotionProject } from './types'
 
 export const DEFAULT_CANVAS = { width: 960, height: 540, backgroundColor: '#1b1e27' } as const
@@ -27,6 +27,17 @@ export function createEmptyProject(options: { id?: string; name?: string } = {})
     canvas: { ...DEFAULT_CANVAS },
     elements: [],
   }
+}
+
+/**
+ * A copy of `project` under a new id, named "<name> (copy)" (shortened so the name still fits the
+ * limit). Elements keep their ids: element ids only have to be unique within one project.
+ * Used when a local version must be kept next to a stored one that has diverged from it.
+ */
+export function copyProject(project: MotionProject): MotionProject {
+  const suffix = ' (copy)'
+  const room = LIMITS.name.maxLength - suffix.length
+  return { ...project, id: crypto.randomUUID(), name: `${project.name.slice(0, room).trimEnd()}${suffix}` }
 }
 
 export function findElement(project: MotionProject, id: string): CanvasElement | undefined {

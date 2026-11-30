@@ -96,7 +96,7 @@ try {
   const family = rows.filter(([name]) => moveableFamily.has(name))
   const familyBytes = family.reduce((sum, [, bytes]) => sum + bytes, 0)
   console.log(`\nreact-moveable and its helpers (${family.length} packages): ${(familyBytes / 1000).toFixed(1)} kB (${((familyBytes / total) * 100).toFixed(1)}%)`)
-  const unclassified = rows.filter(([name]) => !moveableFamily.has(name) && !['react', 'react-dom', 'scheduler', 'zod', 'immer', 'zustand', 'lucide-react', 'app code (src/)'].includes(name))
+  const unclassified = rows.filter(([name]) => !moveableFamily.has(name) && !['react', 'react-dom', 'scheduler', 'zod', 'immer', 'zustand', 'lucide-react', 'idb', 'app code (src/)'].includes(name))
   if (unclassified.length > 0) console.log(`not classified above (check whether they belong to Moveable): ${unclassified.map(([name]) => name).join(', ')}`)
 } finally {
   rmSync(outDir, { recursive: true, force: true })

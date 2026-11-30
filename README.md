@@ -47,4 +47,6 @@ Rather than functioning as a conventional animation editor or a simple AI wrappe
 
 ## Development Status
 
+The editor currently saves your project automatically in the browser (IndexedDB) and restores it after a reload; see `docs/ARCHITECTURE.md` for how saving works and `docs/ROADMAP.md` for its limits.
+
 Motion Studio is under active development. The features and technology stack described above represent the intended scope of the complete platform.

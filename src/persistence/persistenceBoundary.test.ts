@@ -1,15 +1,13 @@
 /**
- * Guards the architecture rule for the persistence layer, BEFORE any persistence code exists.
+ * Guards the architecture rule for the persistence layer.
  *
- * `src/persistence/` will hold the code that talks to IndexedDB (Phase 1.5, Checkpoint 4). It is a
+ * `src/persistence/` holds the code that talks to IndexedDB (Phase 1.5, Checkpoint 4). It is a
  * boundary on purpose: it may use the domain (to validate what it reads) and the `idb` package, and
  * nothing else. In particular it must not import React, Zustand, the state layer or the UI, so the
  * same storage code could later run behind a server, or be swapped for another storage.
  *
- * Today this folder holds only this test, so the file checks below have nothing to look at yet and
- * pass trivially. The rule itself (`persistenceProblem`) is tested directly, so it is proven correct
- * now and starts guarding real files the moment the first one is added. The "finds the files" guard
- * that the other boundary tests have is added together with the first persistence file.
+ * The file checks read the real source text of every non-test file in the folder. The rule itself
+ * (`persistenceProblem`) is also tested directly, so a wrong rule cannot hide behind files that pass.
  */
 import { describe, expect, it } from 'vitest'
 import { importStatements, type ImportStatement } from '../testing/imports'
@@ -34,9 +32,11 @@ function persistenceProblem({ module }: ImportStatement): string | null {
   return `persistence may import only siblings, ../domain and idb, not "${module}"`
 }
 
-// These loop inside one test each, instead of `it.each(persistenceFiles)`, because Vitest treats
-// `it.each([])` as an error and there are no persistence files yet. With files they check every one.
 describe('persistence layer boundary', () => {
+  it('finds the persistence files (guards against this test silently checking nothing)', () => {
+    expect(persistenceFiles.length).toBeGreaterThanOrEqual(4)
+  })
+
   it('every persistence file imports only siblings, the domain or idb', () => {
     for (const [path, source] of persistenceFiles) {
       for (const statement of importStatements(source)) {

@@ -187,8 +187,23 @@ The migration runner works on a private copy of the input, so a migration that e
 
 `serializeProject(project)` writes a project as indented JSON text, and `parseProjectJson(text)` reads it back, so a saved or exported project round-trips to an equal one (tested). Invalid JSON, a JSON value that is not a project, unknown keys, a newer version and every rule above are refused with one sentence. Project and element objects are **strict**, so a file with extra keys is rejected rather than silently stripped.
 
+### Stored records (the browser's IndexedDB)
+
+A project is not stored bare. Each record in the `projects` store is:
+
+```ts
+{ id: string, name: string, updatedAt: number, revision: number, project: MotionProject }
+```
+
+- `id` is the key and must equal `project.id`; a record that disagrees is treated as damaged.
+- `revision` (a whole number from 1, one more with every save) and `updatedAt` (milliseconds) are **storage metadata**. They are deliberately outside `MotionProject`, so the project and its `schemaVersion` stay a clean document that can be exported or sent elsewhere unchanged. A save is accepted only if the stored `revision` is the one the writer last saw; that is how two tabs are kept from overwriting each other.
+- `name` repeats `project.name` so a list can show a name without opening the project.
+- On every read, `project` goes through `parseProject`, exactly like an imported file. An old `schemaVersion` is migrated in memory; the stored record is only rewritten by the next save.
+
+**Two version numbers, not to be confused.** The project's `schemaVersion` (§6) is the version of the project FORMAT. The database version (`DATABASE_VERSION` in `src/persistence/indexedDbRepository.ts`, currently 1) is the version of the DATABASE LAYOUT: which object stores exist (`projects`, `settings`). Changing the project format needs a migration and no database upgrade; adding a store needs a database upgrade and no project migration.
+
 ## 7. What is deliberately not in the data model
 
-- **Selection.** Which element is selected is temporary UI state (`editorStore`). It is never saved or exported.
+- **Selection and undo history.** Which element is selected, and the undo and redo stacks, are temporary editor state. They are never saved or exported, so a reload starts with nothing selected and nothing to undo.
 - **Zoom, scroll position, panel sizes.** Same reason.
 - **Animation.** No tracks, keyframes or playhead yet. See ARCHITECTURE §9 for where they would go.

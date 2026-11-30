@@ -28,10 +28,11 @@ Phase 1 delivers the **static editor**: everything needed to build a layout, wit
 - Delete (button and keyboard).
 - Disabled Preview and Export buttons and a timeline placeholder.
 - Editing an element's name, text or label, background and text colour, font size, font weight and border radius (Phase 1.5, Checkpoint 3).
+- Automatic saving in the browser, restoring after a reload, a save indicator, and protection against two tabs overwriting each other (Phase 1.5, Checkpoint 4).
 
 ### Out of scope (not built, do not start without a decision)
 
-Playback, timeline, keyframes and animation engine · saving, loading or any persistence · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · font family, borders, shadows, gradients · mobile layout.
+Playback, timeline, keyframes and animation engine · a project list, opening, renaming or deleting projects, and JSON import and export (Phase 1.5, Checkpoint 5) · saving to a server or the cloud · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · font family, borders, shadows, gradients · mobile layout.
 
 ## 4. Functional requirements
 
@@ -161,7 +162,26 @@ These make the project data trustworthy before it can be saved, imported or chan
 
 History is kept in memory only. It is lost when the page is reloaded (see ROADMAP).
 
-The remaining Phase 1.5 behaviour (saving, project management) gets its own requirement IDs when each checkpoint is built.
+### 4.11 Saving and recovery (Phase 1.5, Checkpoint 4)
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| SAVE-1 | Changes to the project are saved automatically in the browser, about one second after the last change. Selection, history and other temporary editor state are never saved. | U `projectPersistence`; B `persistence` |
+| SAVE-2 | After a reload the last saved project is restored. With nothing saved, an empty project is created and saved. Selection and undo history start empty. | U `projectPersistence`; B `persistence` |
+| SAVE-3 | A burst of changes is one write. A drag, resize, rotation or field edit is written once, when it finishes; nothing is written mid-gesture. A cancelled gesture is never saved. Under continuous editing a write still happens every 5 seconds at most. | U `projectPersistence`; B `persistence` |
+| SAVE-4 | Undo and Redo change what is saved. Undoing back to exactly what is stored needs no write. | U `projectPersistence`; B `persistence` |
+| SAVE-5 | An edit made while a save is running is saved by exactly one follow-up write, and an older save never lands after a newer one. | U `projectPersistence` |
+| SAVE-6 | The toolbar shows the true state: Loading, Unsaved changes, Saving, Saved, Save failed (with the reason and a Retry button) or Changed in another tab. A failed save is never shown as Saved. | U `projectPersistence`; B `persistence` |
+| SAVE-7 | Storage that cannot be opened or written (full, blocked, unavailable) never stops editing: the work stays in memory, the failure is shown, and the next change or Retry tries again. | U `indexedDbRepository`, `projectPersistence`; B `persistence` |
+| SAVE-8 | Everything read from storage goes through the same validation as any outside data. A damaged record, or one from a newer version of the app, is not opened, is never overwritten or deleted, and the user is told how many could not be opened. | U `repository`, `projectPersistence`; B `persistence` |
+| SAVE-9 | If another tab saved the same project first, this tab's save is refused (checked atomically with the write), autosave pauses, and the local work stays on screen. | U `repository`, `indexedDbRepository`, `projectPersistence`; B `persistence` |
+| SAVE-10 | A conflict is resolved by the user: "Load latest" replaces the project with the stored one (discarding local changes), "Keep mine as a copy" saves the local version as a new project and continues with it. Neither touches the other tab's saved work. | U `projectPersistence`; B `persistence` |
+| SAVE-11 | The editor cannot be edited while the saved project is loading: it is inert (no pointer, keyboard or focus), the status says Loading, and nothing done meanwhile changes or is saved into the temporary project. | B `persistence` (the first storage open is held back to freeze the loading state) |
+| SAVE-12 | When the page is hidden, pending changes are written at once, but only COMPLETED edits: an unfinished drag, resize, rotation or half-typed field value is never written, while every edit finished before it is. Closing the page asks for confirmation only when work is at risk (a failed save, a conflict, a write in progress). | U `projectPersistence`; B `persistence` |
+
+**Not guaranteed:** the browser can close a page before an IndexedDB write finishes. Hiding the page starts the write as early as possible, but a crash, a killed process or a power cut can lose up to about one second of the latest changes (ROADMAP L-18). An unfinished drag or half-typed value is deliberately not written, so it is lost too if the page dies while it is open.
+
+The remaining Phase 1.5 behaviour (project management and JSON files) gets its own requirement IDs when that checkpoint is built.
 
 ## 5. Non-functional requirements
 
@@ -185,7 +205,7 @@ Phase 1 is accepted when all of these hold (they are what `npm run typecheck`, `
 ## 7. Open product questions for Phase 2
 
 - Should undo/redo come **before** animation? (Recommended: yes. Animation multiplies the number of edits, and gestures need a clear start and end first.)
-- Is a project saved in the browser (local storage / file) or on a server? This decides whether a backend is needed at all.
+- ~~Is a project saved in the browser or on a server?~~ Decided for now: in the browser's IndexedDB (Checkpoint 4). A server is still open and would reuse the repository interface.
 - Which animatable properties first: position, rotation, opacity only (what exists), or also size and colour?
 - What easing and timing model: simple per-keyframe easing curves, or a library (GSAP)? The data conventions already follow GSAP's transform order.
 - Which style properties come next (font family, borders, shadows, gradients)? Names, text, colours, font size and weight and border radius are editable; nothing else in the style exists yet.

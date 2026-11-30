@@ -15,6 +15,7 @@ import { useStore } from 'zustand'
 import { appSession } from '../state/appSession'
 import type { EditorState } from '../state/editorStore'
 import type { HistoryState } from '../state/history'
+import type { PersistenceState } from '../state/persistenceStore'
 import type { ProjectState } from '../state/projectStore'
 
 export function useProjectStore<T>(selector: (state: ProjectState) => T): T {
@@ -28,4 +29,9 @@ export function useEditorStore<T>(selector: (state: EditorState) => T): T {
 /** The undo/redo stacks, for the toolbar buttons (is there anything to undo, and what would it undo). */
 export function useHistoryStore<T>(selector: (state: HistoryState) => T): T {
   return useStore(appSession.stores.history, selector)
+}
+
+/** The save status, for the toolbar indicator and the "loading" lock on the editor. */
+export function usePersistenceStore<T>(selector: (state: PersistenceState) => T): T {
+  return useStore(appSession.stores.persistence, selector)
 }

@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) and Checkpoint 3 (editing names, text and style). Later Phase 1.5 checkpoints (persistence, project management) are not built yet and are described only where noted.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) and Checkpoint 4 (saving in the browser's IndexedDB with autosave). Project management and JSON import and export (Checkpoint 5) are not built yet and are described only where noted.
 
 ## 1. Layers at a glance
 
@@ -23,7 +23,7 @@ Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Check
 
 Each layer may only depend on the layers below it. The domain layer depends on nothing in the app.
 
-A fourth layer, `src/persistence/` (saving to the browser's IndexedDB), is **reserved but empty**. Its rule is already enforced by `persistence/persistenceBoundary.test.ts`: it may import only the domain and the `idb` package, never React, Zustand, the state layer or the UI. The state layer may refer to it only through `import type`, and the UI not at all, so storage can be swapped or moved behind a server later.
+A fourth layer, `src/persistence/`, saves projects to the browser's IndexedDB (Checkpoint 4). Its rule is enforced by `persistence/persistenceBoundary.test.ts`: it may import only the domain and the `idb` package, never React, Zustand, the state layer or the UI. The state layer may refer to it only through `import type` (the repository interface), and the UI not at all (it sees the save status through `useStores.ts` and calls `state/persistenceCommands.ts`), so storage can be swapped or moved behind a server later. The one place that chooses the real storage is `src/main.tsx`, the composition root.
 
 ## 2. Domain layer (`src/domain/`)
 
@@ -68,7 +68,7 @@ Both stores come from factory functions built on `zustand/vanilla`, which is Zus
 - **The app creates one** in `appSession.ts`. `editorCommands.ts` binds its commands, and `src/ui/useStores.ts` subscribes React to its stores. Those are the only two readers of it (a boundary test enforces this), so UI code did not have to change beyond one import line per file.
 - **The state layer has no React in it**, so the same code runs in Node. `stateBoundary.test.ts` enforces that.
 
-A session is the natural place to hang more per-project state. The undo history is created there (Checkpoint 2), so each session has its own; save status will be too (Checkpoint 4).
+A session is the natural place to hang more per-project state. The undo history is created there (Checkpoint 2), so each session has its own; so does the save status (Checkpoint 4).
 
 `replaceProject(project)` swaps in a whole project. It does not validate, on purpose: data from outside goes through `parseProject` first, and restoring an earlier state (undo) must keep that state's object identity so unchanged elements are not re-rendered.
 
@@ -137,6 +137,42 @@ unmount / selection gone -> effect cleanup -> endTransaction
 After Escape the overlay ignores further `onDrag` events until the button is released, so even if Moveable kept reporting movement the element would not follow. The browser suite proves Moveable does honour `stopDrag()` in this version (0.56.0): the handles stay on the element and a new drag works.
 
 **Property fields.** Focus opens a transaction named "Edit X", every valid keystroke is applied live as before, and leaving the field or Enter closes it (one step, or none if the value ended up unchanged). Escape cancels it, which restores the value from before the edit (PR-4). Switching fields is blur then focus, so each field is its own step. Ctrl+Z inside a field is left to the browser (native text undo).
+
+### Saving: autosave, recovery and conflicts (Checkpoint 4)
+
+**Three parts, three layers.**
+
+| Part | File | Job |
+|---|---|---|
+| Storage contract | `persistence/repository.ts` | The operations the editor needs: `list`, `load(id)`, `save(project, expectedRevision)`, `remove(id)`, last-opened id. Nothing throws; trouble comes back as a value. |
+| Storage | `persistence/indexedDbRepository.ts`, `memoryRepository.ts`, `records.ts` | The real IndexedDB repository (through `idb`), an in-memory twin for tests, and the shared rules for judging a stored record. Both repositories pass the same test suite (`repository.test.ts`). |
+| Coordinator | `state/projectPersistence.ts` | Watches the project store, decides when to write, restores at startup, handles failures and conflicts, reports status in the session's `persistence` store. |
+
+**The coordinator is not a second source of truth.** The project store stays the only place the project lives. The coordinator only compares `store.project` with `savedProject` (the very object last written or read). It loads a project only through the `loadProject` command, so everything from storage passes `parseProject` (the repository validates when it reads, and the command validates again; see TD-25).
+
+**When a write happens.**
+
+```
+change to the project  ->  timer (1 s, restarted by every change; never later than 5 s after the first change)
+timer fires            ->  transaction open?  yes: wait, the end of the transaction schedules it again
+                           no: write the project as it is NOW
+```
+
+- *Why wait for the end of a transaction:* the disk only ever receives finished edits. A cancelled drag puts the old project back, which is the saved object again, so there is nothing to write and nothing cancelled can be stored.
+- *Why "unsaved" is a reference comparison:* the project is immutable, so one `!==` replaces a dirty flag that could drift. Undoing back to the saved object is simply "saved" again.
+- *Order of writes:* at most one write is in flight. It sends the project at the moment it starts, never one captured when a timer was set. Edits made meanwhile are covered by exactly one follow-up. So an older save cannot land after a newer one.
+- *Failures:* a failed write leaves `savedProject` as it was, so the project stays unsaved, the status is "Save failed" with the reason, and the next change or the Retry button tries again. There is no retry loop.
+
+**Startup.** `main.tsx` calls `startPersistence(createIndexedDbRepository())` before rendering. The status is `loading` and the editor is `inert` (no pointer, keyboard or focus) until it finishes. The coordinator opens the last opened project; if that is missing or damaged it opens the newest readable one; if none can be read it saves the session's empty project as a new record with `save(project, null)` ("create": it can never overwrite anything, damaged or not; if a record already uses that id, the project gets a fresh id and tries again, so the fallback always lands NEXT TO damaged records). Damaged records are counted and mentioned ("2 saved projects could not be opened") and are left exactly as they were. If storage cannot be used at all, the editor starts in memory and says so (ROADMAP L-19).
+
+**Two tabs.** Every record has a `revision`. A save says which revision it last saw, and the repository compares and writes in ONE IndexedDB readwrite transaction, which the browser runs one at a time across tabs, so the check cannot be stale. A mismatch writes nothing and the status becomes "Changed in another tab"; autosave pauses, the local work stays on screen, and the user picks:
+
+- **Load latest (discard mine):** the stored project replaces the local one (through `loadProject`; history is cleared).
+- **Keep mine as a copy:** the local project is saved as a new project (`copyProject`, new id, " (copy)" added to the name) and becomes the open project. The other tab's version is not touched.
+
+**Leaving the page.** `ui/usePersistenceLifecycle.ts` calls `flushSave` on `visibilitychange` (hidden) and `pagehide`, and asks the browser to confirm leaving only when work is at risk. A flush writes the project as of the last COMPLETED edit (`committedProject()`: while a transaction is open, the project it remembered when it began, which includes every earlier finished edit). So an unfinished drag or half-typed value never reaches the disk, even when the tab is hidden mid-gesture; finishing the gesture saves it as usual, and cancelling it needs no write. The remaining data-loss window is described in SAVE-12 and ROADMAP L-18.
+
+**Status.** `persistenceStore.ts` holds `idle | loading | saved | unsaved | saving | error | conflict`, a message and a notice. `ui/SaveStatus.tsx` renders it in the toolbar inside a polite live region, with Retry and the two conflict buttons.
 
 ## 3b. UI layer (`src/ui/`)
 
@@ -360,7 +396,12 @@ Three layers, because each catches different mistakes.
 | `state/session.test.ts` | Stores and sessions are independent: two never share a project, selection or id. |
 | `state/editorCommands.test.ts` | The exported commands are bound to the app session. |
 | `state/stateBoundary.test.ts` | No React, no UI, no browser globals in `src/state/`; only `editorCommands.ts` reads the app session. |
-| `persistence/persistenceBoundary.test.ts` | The import rule for the (still empty) persistence layer, tested on its own rule function. |
+| `persistence/persistenceBoundary.test.ts` | The import rule for the persistence layer (it reads the real files; the rule function is also tested directly). |
+| `persistence/repository.test.ts` | The repository contract, run against BOTH the in-memory and the IndexedDB (fake-indexeddb) repositories: save and load, revisions, stale writes, damaged records never loaded or destroyed, list, remove, last opened. |
+| `persistence/indexedDbRepository.test.ts` | Database creation and version, two connections (two tabs) and atomic conflicts, a full disk, no IndexedDB at all, a failed open retried. |
+| `state/projectPersistence.test.ts` | Autosave with fake timers and a repository the test controls: startup recovery, debounce, max wait, transactions, undo/redo, edits during a save, failures and retry, conflicts and both recovery choices, cleanup. |
+| `testing/lockfile.test.ts` | Every package in `package-lock.json` has entries for everything it depends on (what npm 10's `npm ci` checks; catches the TD-15 problem), and the check itself. |
+| `domain/projectCopy.test.ts` | `copyProject`: new id, name suffix, name limit, original untouched. |
 | `testing/imports.test.ts` | The import reader that the boundary tests rely on (including a file that starts with a byte-order mark). |
 | `ui/elementCss.test.ts` | Element → CSS: transform order, circle rounding, label alignment, no mutation. |
 | `ui/layerOrder.test.ts` | Front-first ordering, no mutation. |
@@ -391,6 +432,7 @@ The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives
 | `transforms` | Move, resize (all 8 handles, grow and shrink) and rotate at many angles, repeated gestures, rejected gestures, selection changes, clipping. Expected values are computed independently from geometry. |
 | `robustness` | A scrolled workspace, window resizing, scrollbar and right-click presses, extreme positions. |
 | `history` | Undo and redo: toolbar buttons and tooltips, shortcuts (including the Cmd keys), a whole drag, resize or rotation as exactly one step with exact restored geometry, clicks and no-op drags creating nothing, Escape cancelling a gesture, an interrupted gesture, property-field editing as one step, native text undo left alone. |
+| `persistence` | Real IndexedDB in Edge: an edit survives a reload; the status at each moment; one write for a burst and for a whole drag, none for a cancelled one; undo and redo saved; a failing disk and Retry; leaving the page; hiding the page mid-drag and mid-typing (only finished edits are written); the loading lock (the first storage open is held back so the Loading state can be inspected); two tabs and both conflict choices; damaged and unreadable storage. Writes are counted by wrapping `IDBObjectStore.put`. |
 | `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in three states. |
 | `screenshots` | Not a test. Opt-in (`npm run screenshots`); writes the images in `docs/images/`. |
 
@@ -403,6 +445,7 @@ The browser tests have found real bugs that no unit test could have: handles dra
 | Command | Purpose |
 |---|---|
 | `npm run perf:browser` | Production build; times a real drag at 24, 100 and 300 elements and counts unchanged elements touched. |
+| `npm run verify:clean-install` | Copies the working tree to a temporary folder and runs a real `npm ci`, typecheck, lint, tests and build there under Node 22 and npm 10, as CI does. |
 | `npm run analyze:bundle` | Attributes the minified bundle bytes to packages using a source map. |
 
 ## 8. Accessibility
@@ -478,7 +521,7 @@ Still missing: the schema and operations above; a timeline UI; the selection ove
 - **Tool definitions can come from the schemas.** Zod 4 can emit JSON Schema (`z.toJSONSchema`); confirm against the installed version when implementing.
 - **Reading state:** the project is plain JSON, and `docs/DATA_MODEL.md` is the vocabulary a model needs (units, origin, stacking, ranges).
 - **Running headless:** an MCP server in Node imports `src/domain` directly (the boundary test guarantees it has no browser dependency). Since Phase 1.5 Checkpoint 1 it can also create an editor session (`createEditorSession()` in `src/state/session.ts`): the stores are factories on `zustand/vanilla` and the commands take their stores as a parameter, so one server can hold one session per connection with no React and no shared state. `stateBoundary.test.ts` keeps `src/state/` free of React and browser globals.
-- **Still missing:** persistence (a server must load and save something; the `parseProject` gate and the `src/persistence/` boundary are in place for it), and addressing elements by id in every tool (already the rule; names are not unique, TD-10). Untrusted files are already validated, including unique ids and where `text` may appear.
+- **Still missing:** saving on a server (the `ProjectRepository` interface and the `parseProject` gate are what a server-side store would implement and use; the browser version exists since Checkpoint 4), and addressing elements by id in every tool (already the rule; names are not unique, TD-10). Untrusted files are already validated, including unique ids and where `text` may appear.
 - **RAG, authentication and a backend** are independent of the editor. Nothing in the architecture blocks them, and nothing here prepares for them beyond keeping the domain portable.
 
 ## 10. Performance observations
@@ -497,6 +540,8 @@ Measured with `npm run perf:browser`: production build, a real mouse drag of one
 
 **Re-measured after Phase 1.5 Checkpoint 2** (undo/redo, gesture transactions). During a gesture an update only checks whether a transaction is open, so the overhead should be nil, and a same-session A/B confirmed it: three runs each at 300 elements, with and without the Checkpoint 2 changes (the working tree stashed for the baseline), gave 8.7 to 9.2 ms per move with the change and 8.4 to 9.6 ms without, with JavaScript 3.2 to 3.5 ms in both. The machine was slower that day than for the numbers above (the same baseline code gave about 9 ms at 300 elements, against 6.3 to 6.8 ms earlier), so compare only within a session. 0 other elements touched at every size.
 
+**Re-measured after Phase 1.5 Checkpoint 4** (autosave). Every mouse move now also restarts a one-second timer, and nothing is written during a gesture. One run: 5.27 ms at 24 elements, 5.63 ms at 100 and 7.53 ms at 300, with 0 other elements touched and about 2.3 to 2.8 ms of JavaScript. That is within the run-to-run spread of the earlier figures, so autosave adds no measurable cost to a drag (a single run, not an A/B).
+
 What the review found and changed:
 
 - **Layer rows re-rendered on every mouse move.** The row received the whole element object, which changes whenever x or y changes. Rows now take only name, type and selection (primitives) and are `memo`'d (`LayerRow`). At 300 elements, task time per move fell from 12.1 ms to about 6.3 ms and JavaScript time from 6.6 ms to 2.3 ms, and JavaScript time no longer grows with the number of elements. (Single baseline run versus two final runs.)
@@ -512,17 +557,18 @@ Remaining cost and limits:
 
 ## 11. Bundle size
 
-`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **574 kB minified, 180 kB gzip** (it was 567 and 178 before Checkpoint 2; the per-package table below was measured at 567 kB and has not been re-run). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **595 kB minified, 187 kB gzip** (it was 581 and 182 before Checkpoint 4, which added `idb`, about 3 kB, and the saving code; the table below is from `npm run analyze:bundle` after Checkpoint 4). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
 
 | Contributor | Minified | Share |
 |---|---|---|
-| react-dom | 207 kB | 37 % |
-| **react-moveable and 13 helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 40 % |
-| zod | 84 kB | 15 % |
-| App code (`src/`) | 19 kB | 3 % |
+| react-dom | 207 kB | 35 % |
+| **react-moveable and its helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 38 % |
+| zod | 84 kB | 14 % |
+| App code (`src/`) | 43 kB | 7 % |
 | immer | 9 kB | 1.7 % |
 | react, scheduler | 12 kB | 2 % |
-| lucide-react (4 icons used) | 5 kB | 1 % |
+| lucide-react (4 icons used) | 6 kB | 1 % |
+| idb | 3 kB | 0.6 % |
 | zustand | < 1 kB | < 1 % |
 
 Before Checkpoint 3 the bundle was 331 kB: adding Moveable accounts for the growth.

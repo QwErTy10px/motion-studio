@@ -1,5 +1,5 @@
 /**
- * Top toolbar: app identity, project name and canvas size on the left,
+ * Top toolbar: app identity, project name, canvas size and the save status on the left,
  * and the Undo / Redo buttons and the Preview / Export placeholders on the right.
  *
  * Preview and Export are intentionally DISABLED: playback and code export are
@@ -7,6 +7,7 @@
  */
 import { Clapperboard, Download, Play } from 'lucide-react'
 import { HistoryButtons } from './HistoryButtons'
+import { SaveStatus } from './SaveStatus'
 import { useProjectStore } from './useStores'
 
 const COMING_LATER = 'Coming in a later phase'
@@ -32,6 +33,8 @@ export function Toolbar() {
         <span className="rounded bg-raised px-1.5 py-0.5 text-[11px] tabular-nums text-faint">
           {canvasWidth} × {canvasHeight}
         </span>
+        <span className="h-5 w-px bg-line" aria-hidden="true" />
+        <SaveStatus />
       </div>
 
       <div className="flex items-center gap-2">

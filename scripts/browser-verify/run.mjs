@@ -45,13 +45,24 @@ try {
     reporter.setSuite(suite.title ?? file)
     const errors = []
 
-    /** Opens a fresh page (fresh app state) and starts collecting console errors. */
-    const open = async (viewport = { width: 1440, height: 900 }) => {
-      const page = await browser.newPage({ viewport })
+    /**
+     * Opens a fresh page (fresh app state, including a fresh IndexedDB) and starts collecting console errors.
+     * Pass `shareWith` (another page) to open a SECOND TAB in the same browser context instead: it sees the
+     * same storage, which is how two tabs editing one project are tested.
+     */
+    const open = async (viewport = { width: 1440, height: 900 }, shareWith = null) => {
+      const context = shareWith ? shareWith.context() : await browser.newContext({ viewport })
+      if (!shareWith) {
+        // A context made here is closed with its last page, so a suite that opens many pages does not pile them up.
+        context.on('page', (opened) => opened.on('close', () => context.pages().length === 0 && void context.close()))
+      }
+      const page = await context.newPage()
       page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
       page.on('pageerror', (error) => errors.push(String(error)))
       await page.goto(url)
       await page.waitForSelector('[data-testid="canvas-stage"]')
+      // The editor is locked while the saved project opens; every test starts once it is ready.
+      await page.waitForSelector('[data-testid="save-status"]:not([data-status="loading"])')
       return page
     }
 
@@ -63,7 +74,7 @@ try {
     }
 
     try {
-      await suite.run({ open, shot, check: reporter.check })
+      await suite.run({ open, openTab: (page) => open(undefined, page), shot, check: reporter.check })
     } catch (error) {
       // A thrown error (e.g. a handle was not found) is a failure of the suite, not a crash of the runner.
       reporter.check(`suite ran to completion (${file})`, false, error instanceof Error ? error.message : String(error))

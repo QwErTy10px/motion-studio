@@ -5,17 +5,22 @@
  * `appSession.ts`). Each unit test creates its own, so tests cannot leak state into each other.
  * A future MCP server or script can create one per connection, with no React and no browser.
  *
- * Later checkpoints add more stores to the session (history, save status). They will be created
- * here too, so everything a session owns is created in one place.
+ * Everything a session owns (project, selection, history, save status) is created here, in one place.
  */
 import type { MotionProject } from '../domain/types'
 import { createEditorCommands, type EditorCommands, type EditorStores } from './createEditorCommands'
 import { createEditorStore } from './editorStore'
 import { createHistoryStore } from './historyStore'
+import { createPersistenceStore, type PersistenceStore } from './persistenceStore'
 import { createProjectStore } from './projectStore'
 
+/** The stores the commands use, plus the save status. The save status is read by the UI and written only by autosave. */
+export interface SessionStores extends EditorStores {
+  persistence: PersistenceStore
+}
+
 export interface EditorSession {
-  stores: EditorStores
+  stores: SessionStores
   commands: EditorCommands
 }
 
@@ -27,10 +32,11 @@ export interface SessionOptions {
 }
 
 export function createEditorSession(options: SessionOptions = {}): EditorSession {
-  const stores: EditorStores = {
+  const stores: SessionStores = {
     project: createProjectStore(options.initialProject),
     editor: createEditorStore(),
     history: createHistoryStore(), // each session has its own history
+    persistence: createPersistenceStore(), // 'idle' until `projectPersistence.ts` is attached to this session
   }
   return { stores, commands: createEditorCommands(stores, { historyLimit: options.historyLimit }) }
 }

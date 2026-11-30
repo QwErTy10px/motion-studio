@@ -22,7 +22,7 @@ async function place(page, type, { x, y, w, h, r = 0 }) {
   return name
 }
 
-export async function run({ open, shot, check }) {
+export async function run({ open, openTab, shot, check }) {
   const page = await open({ width: 1440, height: 900 })
 
   await place(page, 'rectangle', { x: 70, y: 60, w: 560, h: 330 })
@@ -121,4 +121,23 @@ export async function run({ open, shot, check }) {
   await shot(styled, 'editor-text-validation', true)
   check('saved docs/images/editor-text-validation.png (text over the limit is refused with a message)', (await styled.getByTestId('prop-text-error').count()) === 1)
   await styled.close()
+
+  // The save status in the toolbar: saved, and the two-tab conflict with its recovery choices.
+  const tabA = await open({ width: 1440, height: 900 })
+  await addElement(tabA, 'rectangle')
+  await tabA.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+  await tabA.mouse.move(700, 880)
+  await shot(tabA, 'editor-save-status-saved', true)
+  check('saved docs/images/editor-save-status-saved.png (the toolbar says "Saved")', (await tabA.getByTestId('save-status-label').innerText()) === 'Saved')
+
+  const tabB = await openTab(tabA)
+  await addElement(tabA, 'circle')
+  await tabA.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+  await addElement(tabB, 'text')
+  await tabB.waitForSelector('[data-testid="save-status"][data-status="conflict"]')
+  await tabB.mouse.move(700, 880)
+  await shot(tabB, 'editor-save-conflict', true)
+  check('saved docs/images/editor-save-conflict.png (another tab saved first: both recovery choices)', (await tabB.getByTestId('conflict-keep-copy').isVisible()))
+  await tabB.close()
+  await tabA.close()
 }

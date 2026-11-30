@@ -63,9 +63,10 @@ describe('UI layer boundary', () => {
   })
 
   it.each(uiFiles)('%s does not import the persistence layer or IndexedDB', (path, source) => {
-    // Saving is the state layer's job (Phase 1.5, Checkpoint 4). Components only see its status.
+    // Saving is the state layer's job (Phase 1.5, Checkpoint 4). Components only see its status, through
+    // `useStores.ts` and the commands in `state/persistenceCommands.ts`, never the `src/persistence/` folder.
     for (const module of importedModules(source)) {
-      expect(module, `${path} imports "${module}"`).not.toMatch(/persistence/)
+      expect(module, `${path} imports "${module}"`).not.toMatch(/persistence\//)
       expect(module, `${path} imports "${module}"`).not.toBe('idb')
     }
   })
