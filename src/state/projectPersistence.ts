@@ -85,6 +85,8 @@ export interface ProjectPersistence {
   hasRiskOfLoss: () => boolean
 
   // ---- Used by projectManagement.ts to change which project is open ----
+  /** Sets (or, with 0, clears) the notice about saved projects that cannot be opened. */
+  reportDamaged: (count: number) => void
   /** The id of the open project (the one autosave writes to), or `null` before startup has finished. */
   currentProjectId: () => string | null
   /** The open project as of its last COMPLETED edit (what autosave would write, and what an export contains). */
@@ -296,6 +298,16 @@ export function createProjectPersistence(
     setStatus({ status: 'error', message: `Saved projects could not be opened (${message}). Changes are kept in memory only.` })
   }
 
+  /**
+   * Keeps the toolbar's notice about unreadable saved projects true. Startup sets it, and the project list calls
+   * this every time it is read, so deleting a damaged record in the Projects dialog removes the notice instead
+   * of leaving a message about something that is gone.
+   */
+  const reportDamaged = (count: number) => {
+    const text = count === 1 ? '1 saved project could not be opened' : `${count} saved projects could not be opened`
+    setStatus({ notice: count > 0 ? `${text}. They were left untouched in storage. Open Projects to back them up or delete them.` : null })
+  }
+
   const start = async (): Promise<void> => {
     if (started) return
     started = true
@@ -339,10 +351,7 @@ export function createProjectPersistence(
     }
 
     const finish = () => {
-      if (damagedCount > 0 && !disposed) {
-        const plural = damagedCount === 1 ? '1 saved project could not be opened' : `${damagedCount} saved projects could not be opened`
-        setStatus({ notice: `${plural}. They were left untouched in storage.` })
-      }
+      if (damagedCount > 0 && !disposed) reportDamaged(damagedCount)
     }
 
     if (lastOpenedId !== null) {
@@ -514,5 +523,5 @@ export function createProjectPersistence(
     for (const stop of unsubscribe.splice(0)) stop()
   }
 
-  return { start, flush, retry, loadLatest, keepLocalAsCopy, hasRiskOfLoss, currentProjectId, currentProject, settle, switchTo, dispose }
+  return { start, flush, retry, loadLatest, keepLocalAsCopy, hasRiskOfLoss, reportDamaged, currentProjectId, currentProject, settle, switchTo, dispose }
 }

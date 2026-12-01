@@ -38,7 +38,7 @@ interface Props {
 type Notice = { kind: 'info' | 'error'; text: string }
 
 const SMALL_BUTTON =
-  'flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] font-medium text-ink transition-colors hover:border-faint disabled:cursor-not-allowed disabled:text-faint'
+  'flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] font-medium text-ink transition-colors hover:border-faint aria-disabled:cursor-not-allowed aria-disabled:text-faint'
 
 export function ProjectsDialog({ open, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -50,6 +50,18 @@ export function ProjectsDialog({ open, onClose }: Props) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
   /** True once the current rename has been submitted or cancelled, so the field's blur (which follows Enter) cannot submit it twice. */
   const renameHandled = useRef(false)
+  /**
+   * Where keyboard focus should go once the list has re-rendered. When the focused control disappears (a rename
+   * field closes, a deleted row is removed) the browser drops focus to the page, and a keyboard user would have to
+   * Tab from the top of the dialog again. A CSS selector inside the dialog, or null.
+   */
+  const refocus = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (refocus.current === null || renaming !== null || busy) return
+    dialogRef.current?.querySelector<HTMLElement>(refocus.current)?.focus()
+    refocus.current = null
+  })
 
   const refresh = useCallback(async () => {
     const listed = await listProjects()
@@ -77,6 +89,8 @@ export function ProjectsDialog({ open, onClose }: Props) {
     run: (options?: SwitchOptions) => Promise<ManageResult>,
     options: { closeOnSuccess?: boolean; discardWording?: string } = {},
   ) => {
+    // Buttons are marked aria-disabled, not disabled, while busy: a disabled button loses keyboard focus.
+    if (busy) return
     setBusy(true)
     setNotice(null)
     const result = await run()
@@ -145,6 +159,7 @@ export function ProjectsDialog({ open, onClose }: Props) {
       confirmLabel: 'Delete project',
       onConfirm: () => {
         setConfirm(null)
+        refocus.current = '[data-testid="project-new"]' // the row (and its Delete button) is about to disappear
         void perform(() => deleteProject(entry.id))
       },
     })
@@ -159,6 +174,7 @@ export function ProjectsDialog({ open, onClose }: Props) {
     if (!renaming || renameHandled.current) return
     renameHandled.current = true
     const { id, value } = renaming
+    refocus.current = `[data-project-id="${id}"] [data-testid="project-rename"]`
     setRenaming(null)
     void perform(() => renameProjectById(id, value))
   }
@@ -169,6 +185,7 @@ export function ProjectsDialog({ open, onClose }: Props) {
       event.stopPropagation() // closes the rename field, not the whole dialog
       event.preventDefault()
       renameHandled.current = true
+      refocus.current = `[data-project-id="${renaming?.id}"] [data-testid="project-rename"]`
       setRenaming(null)
     }
   }
@@ -192,11 +209,11 @@ export function ProjectsDialog({ open, onClose }: Props) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
-          <button type="button" data-testid="project-new" disabled={busy} onClick={() => void perform((o) => createProject(o), { closeOnSuccess: true, discardWording: 'Creating a new project' })} className={SMALL_BUTTON}>
+          <button type="button" data-testid="project-new" aria-disabled={busy} onClick={() => void perform((o) => createProject(o), { closeOnSuccess: true, discardWording: 'Creating a new project' })} className={SMALL_BUTTON}>
             <FilePlus2 size={13} aria-hidden="true" />
             New project
           </button>
-          <button type="button" data-testid="project-import" disabled={busy} onClick={() => fileRef.current?.click()} className={SMALL_BUTTON}>
+          <button type="button" data-testid="project-import" aria-disabled={busy} onClick={() => fileRef.current?.click()} className={SMALL_BUTTON}>
             <Upload size={13} aria-hidden="true" />
             Import JSON
           </button>
@@ -265,28 +282,28 @@ export function ProjectsDialog({ open, onClose }: Props) {
 
               <div className="flex shrink-0 items-center gap-1.5">
                 {entry.damaged === null && !entry.current ? (
-                  <button type="button" data-testid="project-open" disabled={busy} onClick={() => void perform((o) => openProject(entry.id, o), { closeOnSuccess: true, discardWording: 'Opening another project' })} className={SMALL_BUTTON}>
+                  <button type="button" data-testid="project-open" aria-disabled={busy} onClick={() => void perform((o) => openProject(entry.id, o), { closeOnSuccess: true, discardWording: 'Opening another project' })} className={SMALL_BUTTON}>
                     Open
                   </button>
                 ) : null}
                 {entry.damaged === null ? (
                   <>
-                    <button type="button" data-testid="project-rename" disabled={busy} aria-label={`Rename ${entry.name}`} onClick={() => startRename(entry)} className={SMALL_BUTTON}>
+                    <button type="button" data-testid="project-rename" aria-disabled={busy} aria-label={`Rename ${entry.name}`} onClick={() => startRename(entry)} className={SMALL_BUTTON}>
                       <Pencil size={12} aria-hidden="true" />
                       Rename
                     </button>
-                    <button type="button" data-testid="project-duplicate" disabled={busy} aria-label={`Duplicate ${entry.name}`} onClick={() => void perform(() => duplicateProject(entry.id))} className={SMALL_BUTTON}>
+                    <button type="button" data-testid="project-duplicate" aria-disabled={busy} aria-label={`Duplicate ${entry.name}`} onClick={() => void perform(() => duplicateProject(entry.id))} className={SMALL_BUTTON}>
                       <Copy size={12} aria-hidden="true" />
                       Duplicate
                     </button>
                   </>
                 ) : (
-                  <button type="button" data-testid="project-download-damaged" disabled={busy} onClick={() => void handleDownloadDamaged(entry)} className={SMALL_BUTTON}>
+                  <button type="button" data-testid="project-download-damaged" aria-disabled={busy} onClick={() => void handleDownloadDamaged(entry)} className={SMALL_BUTTON}>
                     <Download size={12} aria-hidden="true" />
                     Download data
                   </button>
                 )}
-                <button type="button" data-testid="project-delete" disabled={busy} aria-label={`Delete ${entry.name ?? 'unreadable project'}`} onClick={() => askDelete(entry)} className={`${SMALL_BUTTON} hover:border-danger hover:text-danger`}>
+                <button type="button" data-testid="project-delete" aria-disabled={busy} aria-label={`Delete ${entry.name ?? 'unreadable project'}`} onClick={() => askDelete(entry)} className={`${SMALL_BUTTON} hover:border-danger hover:text-danger`}>
                   <Trash2 size={12} aria-hidden="true" />
                   Delete
                 </button>

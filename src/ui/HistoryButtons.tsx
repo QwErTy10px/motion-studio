@@ -18,7 +18,7 @@ export function HistoryButtons() {
   const redoLabel = useHistoryStore((state) => state.future[state.future.length - 1]?.label ?? null)
 
   return (
-    <div className="flex items-center gap-1" role="group" aria-label="History">
+    <fieldset className="m-0 flex min-w-0 items-center gap-1 border-0 p-0" aria-label="History">
       <button
         type="button"
         data-testid="undo-button"
@@ -43,6 +43,6 @@ export function HistoryButtons() {
       >
         <Redo2 size={15} aria-hidden="true" />
       </button>
-    </div>
+    </fieldset>
   )
 }

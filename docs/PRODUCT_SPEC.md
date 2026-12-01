@@ -113,6 +113,10 @@ Accepted number formats: `12`, `-3.5`, `.5`, `7.`, `+4`. Rejected: empty, `abc`,
 | AX-3 | The toolbox, canvas elements, layer rows, property fields and Delete are reachable with Tab in a logical order, each with a visible focus indicator. | B `accessibility` |
 | AX-4 | All UI text has at least 4.5:1 contrast (WCAG AA) in the empty, selected and error states. | B `accessibility`, `layout-selection` |
 | AX-5 | Dark, professional look in the style of modern design and animation tools. | Screenshots in `docs/images/` |
+| AX-6 | Dialogs (Projects, confirmations) are modal: focus moves in, Tab stays inside, Escape closes, and focus returns to the control that opened them. A confirmation focuses its safe choice (Cancel). After an action that removes the focused control (a rename field, a deleted row) focus goes to a control that still exists, and a button that is working is not disabled (a disabled button loses focus). | B `projects`, `accessibility`, `persistence` |
+| AX-7 | The save status is a polite live region (`<output>`); a failed save or a conflict is also announced as an alert with its reason. Every state, including those with Retry and the conflict choices and both confirmations, has at least 4.5:1 contrast. | B `accessibility`, `persistence` |
+| AX-8 | Shortcuts (Delete, Undo, Redo) never act while the user types in a field or when focus is inside a dialog. | U `shortcuts`; B `history`, `projects` |
+| AX-9 | Accessibility lint rules (oxlint `jsx-a11y`) are on and report nothing; the one exception is documented in the code. | `npm run lint` |
 
 Drag handles are **not** keyboard-operable (a known limitation); the properties panel is the keyboard path for the same edits.
 
@@ -176,7 +180,7 @@ History is kept in memory only. It is lost when the page is reloaded (see ROADMA
 | SAVE-7 | Storage that cannot be opened or written (full, blocked, unavailable) never stops editing: the work stays in memory, the failure is shown, and the next change or Retry tries again. | U `indexedDbRepository`, `projectPersistence`; B `persistence` |
 | SAVE-8 | Everything read from storage goes through the same validation as any outside data. A damaged record, or one from a newer version of the app, is not opened, is never overwritten or deleted, and the user is told how many could not be opened. | U `repository`, `projectPersistence`; B `persistence` |
 | SAVE-9 | If another tab saved the same project first, this tab's save is refused (checked atomically with the write), autosave pauses, and the local work stays on screen. | U `repository`, `indexedDbRepository`, `projectPersistence`; B `persistence` |
-| SAVE-10 | A conflict is resolved by the user: "Load latest" replaces the project with the stored one (discarding local changes), "Keep mine as a copy" saves the local version as a new project and continues with it. Neither touches the other tab's saved work. | U `projectPersistence`; B `persistence` |
+| SAVE-10 | A conflict is resolved by the user: "Load latest" replaces the project with the stored one (after a confirmation that says the local changes are discarded and cannot be recovered), "Keep mine as a copy" saves the local version as a new project and continues with it. Neither touches the other tab's saved work. | U `projectPersistence`; B `persistence` |
 | SAVE-11 | The editor cannot be edited while the saved project is loading: it is inert (no pointer, keyboard or focus), the status says Loading, and nothing done meanwhile changes or is saved into the temporary project. | B `persistence` (the first storage open is held back to freeze the loading state) |
 | SAVE-12 | When the page is hidden, pending changes are written at once, but only COMPLETED edits: an unfinished drag, resize, rotation or half-typed field value is never written, while every edit finished before it is. Closing the page asks for confirmation only when work is at risk (a failed save, a conflict, a write in progress). | U `projectPersistence`; B `persistence` |
 
@@ -221,6 +225,10 @@ Phase 1 is accepted when all of these hold (they are what `npm run typecheck`, `
 2. `docs/` describes the code as it is.
 3. Known limitations and technical debt are written down (ROADMAP).
 4. No out-of-scope feature was built.
+
+### Phase 1.5 acceptance
+
+Phase 1.5 is accepted when, in addition to the Phase 1 list, undo and redo, element editing, saving and recovery, several projects with JSON files, and the accessibility requirements above each have a passing check, the documentation describes the code as it is, and the debt is triaged (ROADMAP §4, "Triage at the end of Phase 1.5"). **Implemented:** everything in sections 3 and 4. **Planned, not built:** the animation engine, keyframes, a working timeline, playback, CSS and GSAP export, AI and MCP, and any server (see "Out of scope" in section 3).
 
 ## 7. Open product questions for Phase 2
 

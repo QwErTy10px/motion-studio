@@ -40,7 +40,11 @@ function CanvasElementViewBase({ element, selected }: Props) {
   const hasLabel = element.type === 'text' || element.type === 'button'
 
   return (
+    // A real <button> would be the better element, but this one is the Moveable target and is laid out only by
+    // `transform`, width and height (see elementCss). Swapping the element would change text layout and risk the
+    // verified Moveable behaviour (ROADMAP L-9), so it stays a focusable div with the button role and keys.
     <div
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- see the comment above
       role="button"
       tabIndex={0}
       aria-label={element.name}

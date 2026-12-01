@@ -576,6 +576,22 @@ describe('the project list', () => {
     expect(list.find((e) => e.id === 'bad')).toMatchObject({ current: false, name: 'Pitch', revision: 3, damaged: expect.any(String) })
   })
 
+  it('keeps the notice about unreadable projects true: it follows what the list finds', async () => {
+    const h = await setup([withElements('a', 1)], (memory) => {
+      memory.seed('bad-1', { id: 'bad-1', name: 'One', updatedAt: 1, revision: 1, project: 1 })
+      memory.seed('bad-2', { id: 'bad-2', name: 'Two', updatedAt: 2, revision: 1, project: 1 })
+    })
+    expect(h.status().notice).toBeNull() // startup opened the last project without listing the others
+    unwrap(await h.manage.list())
+    expect(h.status().notice).toMatch(/2 saved projects could not be opened/)
+    await h.manage.remove('bad-1')
+    unwrap(await h.manage.list())
+    expect(h.status().notice).toMatch(/1 saved project could not be opened/)
+    await h.manage.remove('bad-2')
+    unwrap(await h.manage.list())
+    expect(h.status().notice).toBeNull()
+  })
+
   it('lists the open project even when it is not stored (storage trouble), and fails clearly when storage cannot be read', async () => {
     const memory = createMemoryRepository()
     const ctl = controllable(memory)

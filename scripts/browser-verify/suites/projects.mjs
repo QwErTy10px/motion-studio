@@ -9,6 +9,7 @@
  * and the editor behind a dialog cannot be changed by the keyboard.
  */
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { addElement } from '../lib.mjs'
 
 export const title = 'Projects: management, switching, import and export'
@@ -166,6 +167,7 @@ export async function run({ open, openTab, check }) {
 
     await renameRow(page, 'Untitled Project', '  Beta  ')
     check('renaming the open project updates the list, with spaces trimmed', (await rowNames(page)).includes('Beta'))
+    check('after renaming, keyboard focus is back on the Rename button of that row (not lost to the page)', await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'project-rename' && document.activeElement.closest('[data-project-id]') !== null).then(() => true, () => false))
     await closeDialog(page)
     check('and the toolbar', (await projectName(page)) === 'Beta')
     check('renaming the open project is an undoable edit', (await page.getByTestId('undo-button').getAttribute('title')).includes('Rename project'))
@@ -184,6 +186,7 @@ export async function run({ open, openTab, check }) {
     await page.getByTestId('project-rename-input').fill('Discarded')
     await page.getByTestId('project-rename-input').press('Escape')
     check('Escape cancels a rename without closing the dialog', (await dialogOpen(page).count()) === 1 && (await rowNames(page)).includes('Beta'))
+    check('and focus returns to the Rename button', await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'project-rename').then(() => true, () => false))
     await closeDialog(page)
     await waitStatus(page, 'saved')
     await page.reload()
@@ -201,6 +204,7 @@ export async function run({ open, openTab, check }) {
     await row(page, 'Alpha').getByTestId('project-duplicate').click()
     await row(page, 'Alpha (copy)').waitFor()
     check('duplicating adds "<name> (copy)" and says so', ((await notice(page).innerText()) ?? '').includes('Alpha (copy)'))
+    check('after Duplicate, keyboard focus is still on that button (it is not disabled while working)', await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'project-duplicate').then(() => true, () => false))
     check('the open project stays open (including work that was not saved yet)', (await row(page, 'Alpha').getByTestId('project-open-badge').count()) === 1 && (await projectName(page)) === 'Alpha')
     await row(page, 'Alpha (copy)').getByTestId('project-open').click()
     await dialogClosed(page)
@@ -229,6 +233,7 @@ export async function run({ open, openTab, check }) {
     await confirmDialog(page, 'confirm-ok')
     await row(page, 'Alpha').waitFor({ state: 'detached' })
     check('confirming deletes another project from the list, and the open one is untouched', (await rowNames(page)).join() === 'Beta' && (await projectName(page)) === 'Beta')
+    check('after a delete, focus moves to a control that still exists (New project), not to the page', await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'project-new').then(() => true, () => false))
 
     // Deleting the open project, the only one: a new empty project takes its place.
     await row(page, 'Beta').getByTestId('project-delete').click()
@@ -293,6 +298,56 @@ export async function run({ open, openTab, check }) {
     await page.close()
   }
 
+  // ── The largest supported projects: 1000 elements, Unicode, and the worst case for file size ──
+  {
+    const page = await namedEditor(open, 'Small')
+    const element = (i, extra = {}) => ({
+      id: `big-${i}`,
+      type: 'text',
+      name: `图层 😀 ${i}`,
+      text: `Привет, мир ${i} — مرحبا 👩🏽‍💻`,
+      x: (i % 40) * 20,
+      y: Math.floor(i / 40) * 20,
+      width: 120,
+      height: 40,
+      rotation: 0,
+      opacity: 1,
+      style: { backgroundColor: '#1b1e27', color: '#ffffff', borderRadius: 4, fontSize: 16, fontWeight: 400 },
+      ...extra,
+    })
+    const big = { schemaVersion: 1, id: 'big', name: 'Бig 项目 😀', canvas: { width: 960, height: 540, backgroundColor: '#1b1e27' }, elements: Array.from({ length: 1000 }, (_, i) => element(i)) }
+    await openDialog(page)
+    const started = Date.now()
+    await page.getByTestId('project-import-file').setInputFiles({ name: 'big.motion.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(big, null, 2)) })
+    await dialogClosed(page)
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid^="layer-"]').length === 1000, null, { timeout: 30000 })
+    const importMs = Date.now() - started
+    check('a project with the maximum 1000 elements imports, with every element listed', (await layerCount(page)) === 1000 && (await projectName(page)) === 'Бig 项目 😀', `${importMs} ms`)
+    await waitStatus(page, 'saved')
+    await page.reload()
+    await waitReady(page)
+    check('and it is still complete after a reload (it was saved)', (await layerCount(page)) === 1000)
+
+    await openDialog(page)
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-export').click()])
+    const back = JSON.parse(readFileSync(await download.path(), 'utf8'))
+    check('exporting it again gives back the same Unicode text, element for element', back.elements.length === 1000 && isDeepStrictEqual(back.elements, big.elements) && back.name === big.name)
+    check('the file name keeps the non-Latin characters', download.suggestedFilename() === 'Бig 项目 😀.motion.json', download.suggestedFilename())
+    await closeDialog(page)
+
+    // The worst case the schema allows is about 4.1 MB of JSON: it must be accepted, because it is a valid project.
+    const worstElement = (i) => element(i, { name: ''.repeat(100), text: ''.repeat(500), x: -Math.PI / 1e7, y: 9999 + Math.E / 10, width: 1 + Number.EPSILON, height: 9999 + Math.PI / 10, rotation: -3599 - Math.E / 10, opacity: Math.PI / 10, style: { backgroundColor: '#aabbcc', color: '#ddeeff', borderRadius: 1234 + Math.PI / 10, fontSize: 999 + Math.E / 10, fontWeight: 900 } })
+    const worst = Buffer.from(JSON.stringify({ ...big, id: 'worst', name: 'Worst case', elements: Array.from({ length: 1000 }, (_, i) => worstElement(i)) }, null, 2))
+    await openDialog(page)
+    await page.getByTestId('project-import-file').setInputFiles({ name: 'worst.motion.json', mimeType: 'application/json', buffer: worst })
+    await dialogClosed(page)
+    await page.waitForFunction(() => document.querySelector('[data-testid="project-name"]')?.textContent === 'Worst case', null, { timeout: 30000 })
+    check(`the largest project the schema allows (${(worst.length / 1e6).toFixed(1)} MB, under the 5 MB limit) imports`, worst.length < 5_000_000 && (await layerCount(page)) === 1000)
+    await waitStatus(page, 'saved')
+    check('and it is saved', (await storedProjects(page)).some((record) => record.name === 'Worst case'))
+    await page.close()
+  }
+
   // ── Import failures ───────────────────────────────────────────────────
   {
     const page = await namedEditor(open, 'Safe')
@@ -323,7 +378,7 @@ export async function run({ open, openTab, check }) {
       }, previous)
       const text = await notice(page).innerText()
       check(`${label}: refused with a message that explains why`, (await notice(page).getAttribute('data-kind')) === 'error' && expected.test(text), text)
-      check(`${label}: the open project, its work and the stored projects are unchanged`, (await projectName(page)) === 'Safe' && (await layerCount(page)) === 2 && (await storedProjects(page)).length === 1 && (await page.getByTestId('confirm-dialog').isHidden()))
+      check(`${label}: the open project, its work and the stored projects are unchanged`, (await projectName(page)) === 'Safe' && (await layerCount(page)) === 2 && (await storedProjects(page)).length === 1 && (await page.locator('[data-testid="confirm-dialog"][open]').count()) === 0)
     }
     await page.close()
   }
@@ -341,6 +396,7 @@ export async function run({ open, openTab, check }) {
     const damagedRow = row(page, 'Quarterly pitch')
     check('a damaged record is listed by its name, flagged, with the reason', (await damagedRow.getAttribute('data-damaged')) === 'true' && ((await damagedRow.innerText()) ?? '').includes('Cannot be opened'))
     check('it offers backup and delete, but not Open, Rename or Duplicate', (await damagedRow.getByTestId('project-open').count()) === 0 && (await damagedRow.getByTestId('project-rename').count()) === 0 && (await damagedRow.getByTestId('project-duplicate').count()) === 0 && (await damagedRow.getByTestId('project-download-damaged').count()) === 1 && (await damagedRow.getByTestId('project-delete').count()) === 1)
+    check('the toolbar tells the user that a saved project could not be opened', ((await page.getByTestId('save-notice').innerText()) ?? '').includes('1 saved project could not be opened'))
     check('the healthy project is still open and listed normally', (await row(page, 'Healthy').getAttribute('data-current')) === 'true')
 
     const [download] = await Promise.all([page.waitForEvent('download'), damagedRow.getByTestId('project-download-damaged').click()])
@@ -361,6 +417,8 @@ export async function run({ open, openTab, check }) {
     await confirmDialog(page, 'confirm-ok')
     await row(page, 'Quarterly pitch').waitFor({ state: 'detached' })
     check('confirming removes it', !(await storedProjects(page)).some((r) => r.id === damaged.id))
+    await page.waitForFunction(() => document.querySelector('[data-testid="save-notice"]') === null)
+    check('and the toolbar notice about it goes away', (await page.getByTestId('save-notice').count()) === 0)
     await page.close()
   }
 

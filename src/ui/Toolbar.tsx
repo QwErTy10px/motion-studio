@@ -34,6 +34,8 @@ export function Toolbar() {
           type="button"
           data-testid="projects-button"
           aria-haspopup="dialog"
+          // The visible text is only the project name; the accessible name says what the button does and still contains it.
+          aria-label={`Projects. Open project: ${projectName}`}
           title="Projects: open, create, rename, import and export"
           onClick={() => setProjectsOpen(true)}
           className="flex h-8 max-w-64 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted transition-colors hover:bg-raised hover:text-ink"

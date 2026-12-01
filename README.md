@@ -47,6 +47,12 @@ Rather than functioning as a conventional animation editor or a simple AI wrappe
 
 ## Development Status
 
-The editor currently saves your project automatically in the browser (IndexedDB) and restores it after a reload; see `docs/ARCHITECTURE.md` for how saving works and `docs/ROADMAP.md` for its limits.
+**Status: Phase 1 (editor foundation) and Phase 1.5 (editor infrastructure) are complete. Phase 2, the animation engine, has not been started.**
+
+**What works today:** a 960 × 540 canvas with text, rectangle, circle and button elements that can be placed, moved, resized and rotated; layers and properties panels with validated fields (position, size, rotation, opacity, name, text, colours, font size and weight, border radius); undo and redo; automatic saving in the browser (IndexedDB) with recovery after a reload and protection against two tabs overwriting each other; several projects with a Projects dialog (create, open, rename, duplicate, delete); and JSON export and import as a backup. Everything above is covered by unit tests and real-browser tests.
+
+**Planned, not built yet:** the animation engine, keyframes, timeline and playback; CSS and GSAP export; AI generation, MCP and RAG; a backend and accounts. The Preview and Export buttons and the timeline are placeholders.
+
+See `docs/ARCHITECTURE.md` for how it works, `docs/PRODUCT_SPEC.md` for the requirements and `docs/ROADMAP.md` for limitations and technical debt.
 
 Motion Studio is under active development. The features and technology stack described above represent the intended scope of the complete platform.

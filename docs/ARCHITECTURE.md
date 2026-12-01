@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave) and Checkpoint 5 (several projects, and JSON import and export).
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave), Checkpoint 5 (several projects, and JSON import and export) and Checkpoint 6 (accessibility review, final verification). Phase 1 and Phase 1.5 are complete; Phase 2 (animation) has not been started, so everything about animation in this document is a plan, not code.
 
 ## 1. Layers at a glance
 
@@ -464,7 +464,7 @@ The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives
 | `history` | Undo and redo: toolbar buttons and tooltips, shortcuts (including the Cmd keys), a whole drag, resize or rotation as exactly one step with exact restored geometry, clicks and no-op drags creating nothing, Escape cancelling a gesture, an interrupted gesture, property-field editing as one step, native text undo left alone. |
 | `projects` | The Projects dialog on real IndexedDB: create, open, rename, duplicate, delete with confirmation, switching with unsaved work, export (a real download) and import round trip, every kind of bad file, damaged records (backup and delete), failed saves, two tabs, unusable storage, and keyboard shortcuts blocked behind a dialog. |
 | `persistence` | Real IndexedDB in Edge: an edit survives a reload; the status at each moment; one write for a burst and for a whole drag, none for a cancelled one; undo and redo saved; a failing disk and Retry; leaving the page; hiding the page mid-drag and mid-typing (only finished edits are written); the loading lock (the first storage open is held back so the Loading state can be inspected); two tabs and both conflict choices; damaged and unreadable storage. Writes are counted by wrapping `IDBObjectStore.put`. |
-| `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in three states. |
+| `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in the empty, selected and error states, with the Projects dialog and its delete confirmation open, with a failed save, with a conflict, and with the Load latest confirmation (and its focus handling). |
 | `screenshots` | Not a test. Opt-in (`npm run screenshots`); writes the images in `docs/images/`. |
 
 Environment variables: `VERIFY_PORT` (default 5199), `VERIFY_URL` (use a running server), `EDGE_PATH` (path to `msedge.exe` if Playwright cannot find Edge).
@@ -477,6 +477,7 @@ The browser tests have found real bugs that no unit test could have: handles dra
 |---|---|
 | `npm run perf:browser` | Production build; times a real drag at 24, 100 and 300 elements and counts unchanged elements touched. |
 | `npm run verify:clean-install` | Copies the working tree to a temporary folder and runs a real `npm ci`, typecheck, lint, tests and build there under Node 22 and npm 10, as CI does. |
+| `npm run perf:browser` | Drag cost on a production build at 24, 100 and 300 elements; `PERF_COUNTS=1000` (a comma list) measures other sizes. |
 | `npm run analyze:bundle` | Attributes the minified bundle bytes to packages using a source map. |
 
 ## 8. Accessibility
@@ -490,7 +491,15 @@ What is built and how it is checked (`accessibility` suite):
 - **Contrast:** all UI text is at least 4.5:1 in the empty, selected and error states. The faint text colour is chosen against the lightest background it appears on (the tinted selected layer row).
 - **Errors:** a validation message is in a `role="alert"` element linked to its input with `aria-describedby`, and the input has `aria-invalid`.
 
-Known gaps: Moveable's drag handles are pointer-only (the properties panel is the keyboard path); screen-reader announcements have not been tested manually; there is no `prefers-reduced-motion` handling (the only motion is a 150 ms colour fade).
+**Added in Checkpoint 6:**
+
+- **Lint:** oxlint's `jsx-a11y` rules are on (`.oxlintrc.json`) and report nothing. They found four uses of a `role` where a native element exists: the save status is now an `<output>` (a native live region), and the History group and the Properties sections are `<fieldset>`s. The canvas element keeps `role="button"` on a `div` on purpose (it is the Moveable target, laid out only by `transform`, width and height), with the reason in a comment at the disable.
+- **Dialogs:** the Projects dialog and both confirmations are native `<dialog>`s opened with `showModal()`: the page behind is inert, Tab stays inside, Escape closes, focus returns to the opener, and a confirmation focuses Cancel first. Keys pressed inside a dialog never reach the editor shortcuts. When the control that has focus disappears (a rename field closes, a row is deleted) focus is moved to one that exists; a button that is working is `aria-disabled`, not `disabled`, because a disabled button loses focus.
+- **Save status:** the status is an `<output>` (polite). A failed save and a conflict also render an `alert` with the reason, so they are announced at once. The Retry button, the two conflict choices and every dialog pass the 4.5:1 contrast audit.
+- **Names:** the toolbar's project button has an accessible name that says what it does and contains its visible text ("Projects. Open project: Alpha").
+- **"Load latest" confirms** before discarding local changes (`SaveStatus.tsx`, reusing `ConfirmDialog`).
+
+Known gaps: Moveable's drag handles are pointer-only (the properties panel is the keyboard path); screen-reader announcements have not been tested manually; there is no `prefers-reduced-motion` handling (the only motion is a 150 ms colour fade); tooltips (`title`) reach mouse users only, and most state changes other than saving are not announced (ROADMAP L-25 to L-27).
 
 ## 9. How the architecture supports later phases
 
@@ -573,6 +582,8 @@ Measured with `npm run perf:browser`: production build, a real mouse drag of one
 
 **Re-measured after Phase 1.5 Checkpoint 4** (autosave). Every mouse move now also restarts a one-second timer, and nothing is written during a gesture. One run: 5.27 ms at 24 elements, 5.63 ms at 100 and 7.53 ms at 300, with 0 other elements touched and about 2.3 to 2.8 ms of JavaScript. That is within the run-to-run spread of the earlier figures, so autosave adds no measurable cost to a drag (a single run, not an A/B).
 
+**Re-measured in Checkpoint 6, as an A/B on one machine in one session** (each checkpoint built in its own temporary checkout and run twice, interleaved; ms of main-thread task per mouse move at 24, 100 and 300 elements): no saving (CP3) 4.9 / 7.6 / 9.8; autosave (CP4) 5.1 / 7.5 / 10.0; projects (CP5) 4.9 / 7.8 / 9.8; final tree 5.3 / 7.5 / 10.2. The four are within run-to-run noise, so **autosave and project management add no measurable cost to a drag**. (The machine was slower this session than in earlier ones, which is why these absolute numbers are higher than the table above; compare within a row set, not across sessions.) At the project limit of **1 000 elements** one run gave **17.2 ms** per move (script 5.2, layout 1.7), just over one 60 Hz frame; no other element's DOM is touched (TD-12).
+
 What the review found and changed:
 
 - **Layer rows re-rendered on every mouse move.** The row received the whole element object, which changes whenever x or y changes. Rows now take only name, type and selection (primitives) and are `memo`'d (`LayerRow`). At 300 elements, task time per move fell from 12.1 ms to about 6.3 ms and JavaScript time from 6.6 ms to 2.3 ms, and JavaScript time no longer grows with the number of elements. (Single baseline run versus two final runs.)
@@ -588,17 +599,17 @@ Remaining cost and limits:
 
 ## 11. Bundle size
 
-`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **613 kB minified, 192 kB gzip** (it was 595 and 187 before Checkpoint 5, which added the Projects dialog and the project operations, and 581 and 182 before Checkpoint 4; the per-package table below is from `npm run analyze:bundle` after Checkpoint 4 and was not re-run). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **614 kB minified, 192 kB gzip** (it was 613 and 192 before Checkpoint 6, 595 and 187 before Checkpoint 5, which added the Projects dialog and the project operations, and 581 and 182 before Checkpoint 4; the per-package table below is from `npm run analyze:bundle` after Checkpoint 6). Nothing was optimised: the cost is React, Moveable and Zod, as before. `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
 
 | Contributor | Minified | Share |
 |---|---|---|
-| react-dom | 207 kB | 35 % |
-| **react-moveable and its helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 38 % |
+| react-dom | 207 kB | 34 % |
+| **react-moveable and its helper packages** (gesto, @daybrush/utils, @scena/*, @egjs/*, overlap-area, css-styled, …) | 223 kB | 37 % |
 | zod | 84 kB | 14 % |
-| App code (`src/`) | 43 kB | 7 % |
+| App code (`src/`) | 61 kB | 10 % |
 | immer | 9 kB | 1.7 % |
 | react, scheduler | 12 kB | 2 % |
-| lucide-react (4 icons used) | 6 kB | 1 % |
+| lucide-react (icons used) | 7 kB | 1 % |
 | idb | 3 kB | 0.6 % |
 | zustand | < 1 kB | < 1 % |
 

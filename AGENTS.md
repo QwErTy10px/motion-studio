@@ -6,7 +6,7 @@ Guidance for any AI coding agent working in this repository. `CLAUDE.md` imports
 
 Motion Studio is a browser-based editor for creating motion graphics: place elements on a 960×540 canvas, arrange them, and (in later phases) animate them.
 
-**Current phase: Phase 1, editor foundation (complete; see `docs/ROADMAP.md` for limitations and technical debt).** Only the following are in scope:
+**Current state: Phase 1 (editor foundation) and Phase 1.5 (editor infrastructure) are COMPLETE and approved. Phase 2 (animation) has not been started and is not yet planned or approved.** See `docs/ROADMAP.md` for limitations and technical debt. The Phase 1 scope was:
 
 - Canvas with elements placed, moved, resized and rotated.
 - Element toolbox: text, rectangle, circle, button.
@@ -15,9 +15,9 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 - Delete, via the properties panel and a Delete/Backspace shortcut that ignores typing.
 - Disabled Preview and Export placeholders in the toolbar, and a timeline placeholder (no behaviour).
 
-**Phase 1.5, editor infrastructure (in progress, built in checkpoints).** The user approved this plan: creatable stores and sessions, stricter validation and a migration strategy, undo/redo with gesture transactions, IndexedDB persistence with autosave, project management and JSON import/export, editing of names, text and styles, a pinned Moveable, and CI. The checkpoints and the decisions behind them are summarised in `docs/ROADMAP.md` §1. **Checkpoints 1 (architecture and schema), 2 (undo/redo with gesture transactions), 3 (element editing: name, text, colours, font and border radius), 4 (IndexedDB persistence and autosave) and 5 (project management and JSON import and export: the Projects dialog, safe switching, duplicate, delete, import, export) are approved and pushed. Checkpoint 6 (accessibility, final testing, docs) is next and has not been approved or started**; build only the checkpoint the user has approved, as always.
+**Phase 1.5, editor infrastructure (complete: all six checkpoints approved and pushed).** The plan the user approved: creatable stores and sessions, stricter validation and a migration strategy, undo/redo with gesture transactions, IndexedDB persistence with autosave, project management and JSON import/export, editing of names, text and styles, a pinned Moveable, and CI. The checkpoints and the decisions behind them are in `docs/ROADMAP.md` §1: 1 architecture and schema, 2 undo/redo with gesture transactions, 3 element editing (name, text, colours, font and border radius), 4 IndexedDB persistence and autosave, 5 project management and JSON import and export, 6 accessibility, final verification and docs (`jsx-a11y` lint rules, dialog focus management, a confirmation before the toolbar's "Load latest", the import and element limits proven consistent, performance re-measured, debt triage). **Final verification: 820 unit tests, 564 browser checks, 0 lint warnings, a real clean install under Node 22 and npm 10, and both GitHub Actions jobs green.** No confirmed bug is open and nothing blocks Phase 2; the remaining limitations and debt are triaged in `docs/ROADMAP.md` §4. **Phase 2 (animation) is not approved and has not been started: do not begin it, or any part of it, until the user has planned and approved it.**
 
-**Out of scope for Phase 1 and 1.5.** Do not build any of these, even partially, unless the user asks:
+**Out of scope until the user approves a later phase** (Phase 1 and 1.5 did not build them). Do not build any of these, even partially, unless the user asks:
 
 - Playback, timeline, keyframes, animation engine.
 - AI features, MCP server, RAG.
@@ -48,7 +48,7 @@ Motion Studio is a browser-based editor for creating motion graphics: place elem
 | Icons | lucide-react | |
 | Unit tests | Vitest 5 | Decided by the user |
 | Browser tests | playwright-core (dev only) | Drives the installed Microsoft Edge; downloads no browsers. Scripts in `scripts/browser-verify/` |
-| Lint | oxlint 1.95 | Decided by the user. **Not ESLint**: typescript-eslint does not support TypeScript 7 |
+| Lint | oxlint 1.95, with the `typescript`, `react` and `jsx-a11y` plugins | Decided by the user. **Not ESLint**: typescript-eslint does not support TypeScript 7. The accessibility rules are on and report nothing; the one documented exception is the canvas element's `role="button"` (see `CanvasElementView.tsx`) |
 
 Scripts (`package.json`):
 
@@ -59,7 +59,7 @@ Scripts (`package.json`):
 - `npm run build`: typecheck, then Vite production build.
 - `npm run preview`: serve the production build.
 - `npm run verify:browser`: real-browser tests in Edge (`-- <name>` runs one suite).
-- `npm run perf:browser`: drag-cost measurement on a production build.
+- `npm run perf:browser`: drag-cost measurement on a production build (`PERF_COUNTS=1000` measures another element count).
 - `npm run analyze:bundle`: which packages make up the bundle.
 - `npm run verify:clean-install`: a real `npm ci` plus all checks in a temporary copy, under Node 22 and npm 10 (as CI does). Needs network.
 - `npm run screenshots`: regenerates `docs/images/` (opt-in; not part of `verify:browser`).
@@ -164,7 +164,8 @@ Other Moveable rules:
 - Comments explain **why** and the architectural reason, not what the next line does.
 - Tests sit next to the code as `*.test.ts`. Every new domain or command function gets tests for the success path and each failure path.
 - A UI change that can't be verified by a unit test should be verified in a browser and reported as a manual step if not run.
-- Lint must report 0 warnings. Don't add `oxlint` disables without a reason in a comment.
+- Lint must report 0 warnings, including the `jsx-a11y` rules. Don't add `oxlint` disables without a reason in a comment.
+- Dialogs are the native `<dialog>` opened with `showModal()`. When a control that has focus can disappear (a field that closes, a deleted row), move focus to a control that still exists; do not `disable` a button the user has just pressed (it loses focus), use `aria-disabled` and ignore the click.
 - Do not add dependencies without checking versions and peer dependencies first.
 - Keep the UI aesthetic professional and dark, in the style of modern design and animation tools.
 

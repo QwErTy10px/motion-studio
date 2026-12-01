@@ -42,10 +42,10 @@ import { useSelectedElement } from './useSelectedElement'
 
 function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
   return (
-    <div role="group" aria-label={title} data-testid={testId} className="border-t border-line pt-3 first:border-t-0 first:pt-0">
+    <fieldset aria-label={title} data-testid={testId} className="m-0 min-w-0 border-x-0 border-b-0 border-t border-solid border-line p-0 pt-3 first:border-t-0 first:pt-0">
       <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-faint">{title}</h3>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">{children}</div>
-    </div>
+    </fieldset>
   )
 }
 

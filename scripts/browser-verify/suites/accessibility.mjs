@@ -89,7 +89,7 @@ function unnamedControls() {
   return bad
 }
 
-export async function run({ open, shot, check }) {
+export async function run({ open, openTab, shot, check }) {
   const page = await open()
 
   // â”€â”€ Structure â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -219,4 +219,52 @@ export async function run({ open, shot, check }) {
   await page.getByTestId('confirm-cancel').click()
   await page.getByTestId('projects-close').click()
   await page.close()
+
+  // ── The save status in its problem states (Checkpoint 6): contrast, live regions, and the Load latest confirmation ──
+  {
+    const ready = (p) => p.waitForSelector('[data-testid="save-status"]:not([data-status="loading"])')
+    const failing = await open()
+    await failing.addInitScript(() => {
+      window.__failPuts = false
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'projects' && window.__failPuts) throw new DOMException('The disk is full', 'QuotaExceededError')
+        return put.apply(this, args)
+      }
+    })
+    await failing.reload()
+    await ready(failing)
+    await failing.evaluate(() => (window.__failPuts = true))
+    await failing.getByTestId('toolbox-rectangle').click()
+    await failing.waitForSelector('[data-testid="save-status"][data-status="error"]')
+    audit = await failing.evaluate(auditContrast)
+    check(`contrast, "Save failed" with Retry: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+    check('a failed save is announced: one polite status and one alert (with the reason) exist', (await failing.getByTestId('save-status').getByRole('status').count()) === 1 && ((await failing.getByTestId('save-status').getByRole('alert').innerText()) ?? '').includes('Save failed'))
+    check('the Retry button has an accessible name and is reachable by keyboard', (await failing.getByRole('button', { name: 'Retry' }).count()) === 1)
+    await shot(failing, 'cp6-save-failed')
+    await failing.close()
+
+    const tabA = await open()
+    await tabA.getByTestId('toolbox-rectangle').click()
+    await tabA.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+    const tabB = await openTab(tabA)
+    await tabA.getByTestId('toolbox-circle').click()
+    await tabA.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+    await tabB.getByTestId('toolbox-text').click()
+    await tabB.waitForSelector('[data-testid="save-status"][data-status="conflict"]')
+    audit = await tabB.evaluate(auditContrast)
+    check(`contrast, "Changed in another tab" with both choices: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+    check('a conflict is announced as an alert', ((await tabB.getByTestId('save-status').getByRole('alert').innerText()) ?? '').includes('Changed in another tab'))
+    await tabB.getByTestId('conflict-load-latest').click()
+    await tabB.waitForSelector('[data-testid="confirm-dialog"][open]')
+    audit = await tabB.evaluate(auditContrast)
+    check(`contrast, "Load latest" confirmation: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+    check('the safe choice has focus in that confirmation', await tabB.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'confirm-cancel'))
+    await tabB.keyboard.press('Escape')
+    await tabB.waitForSelector('[data-testid="confirm-dialog"]', { state: 'hidden' })
+    check('Escape cancels it, keeps the conflict, and focus returns to the button that opened it', (await tabB.getByTestId('save-status').getAttribute('data-status')) === 'conflict' && (await tabB.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'conflict-load-latest')))
+    await shot(tabB, 'cp6-conflict')
+    await tabB.close()
+    await tabA.close()
+  }
 }

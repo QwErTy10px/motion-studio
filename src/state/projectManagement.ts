@@ -91,6 +91,7 @@ export function createProjectManagement(
   const list = async (): Promise<Result<ProjectListEntry[]>> => {
     const listing = await repository.list()
     if (listing.status === 'failed') return fail(`Storage could not be read (${listing.message})`)
+    persistence.reportDamaged(listing.projects.filter((project) => project.damaged !== null).length)
     const currentId = persistence.currentProjectId()
     const live = persistence.currentProject()
     const entries = listing.projects.map((project): ProjectListEntry => ({ ...project, current: project.id === currentId }))

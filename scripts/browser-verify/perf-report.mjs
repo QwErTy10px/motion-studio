@@ -9,13 +9,14 @@
  * (should be 0: unchanged elements must not be re-rendered).
  *
  * Numbers vary by machine. Compare runs on the same machine, before and after a change.
- * Environment: VERIFY_PORT (default 5197), EDGE_PATH (see run.mjs).
+ * Environment: VERIFY_PORT (default 5197), PERF_COUNTS (comma list, default 24,100,300), EDGE_PATH (see run.mjs).
  */
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { dragFrom, launchBrowser, pointOf, readElement, ROOT, stageOrigin, startDevServer } from './lib.mjs'
 
-const COUNTS = [24, 100, 300]
+// The counts used in every earlier measurement (ARCHITECTURE section 10). PERF_COUNTS=1000 measures another size.
+const COUNTS = (process.env.PERF_COUNTS ?? '24,100,300').split(',').map(Number)
 const MOVES = 120
 
 console.log('Building production bundle…')

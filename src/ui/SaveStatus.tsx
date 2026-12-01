@@ -12,6 +12,7 @@
 import { useState } from 'react'
 import { keepLocalCopy, loadLatestVersion, retrySave } from '../state/persistenceCommands'
 import type { SaveStatus as Status } from '../state/persistenceStore'
+import { ConfirmDialog, type ConfirmRequest } from './ConfirmDialog'
 import { usePersistenceStore } from './useStores'
 
 const LABELS: Record<Status, string | null> = {
@@ -33,6 +34,7 @@ export function SaveStatus() {
   const notice = usePersistenceStore((state) => state.notice)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
 
   const label = LABELS[status]
   if (label === null) return null
@@ -48,10 +50,23 @@ export function SaveStatus() {
     setBusy(false)
   }
 
+  /** Loading the stored version throws away what was done in this tab since: ask first, and say so. */
+  const askLoadLatest = () =>
+    setConfirm({
+      title: 'Discard your changes and load the latest version?',
+      message:
+        'The project was changed in another tab. Loading its latest version replaces what is on screen, and the changes you made in this tab since then are discarded and cannot be recovered. "Keep mine as a copy" keeps them as a separate project instead.',
+      confirmLabel: 'Discard mine and load latest',
+      onConfirm: () => {
+        setConfirm(null)
+        void run(loadLatestVersion)
+      },
+    })
+
   return (
     <div className="flex min-w-0 items-center gap-2" data-testid="save-status" data-status={status}>
-      <span
-        role="status"
+      {/* <output> is the native live region (role "status", polite): it announces "Saved", "Saving…" and so on without moving focus. */}
+      <output
         title={message ?? undefined}
         className={`flex items-center gap-1.5 text-[12px] ${problem ? 'text-danger' : 'text-muted'}`}
       >
@@ -60,8 +75,13 @@ export function SaveStatus() {
           className={`size-1.5 rounded-full ${problem ? 'bg-danger' : status === 'saved' ? 'bg-accent' : 'bg-faint'}`}
         />
         <span data-testid="save-status-label">{label}</span>
-        {message ? <span className="sr-only">: {message}</span> : null}
-      </span>
+      </output>
+      {/* A failed save or a conflict is urgent: this element appears only then, and a newly added alert is announced at once. */}
+      {problem ? (
+        <span role="alert" className="sr-only">
+          {label}. {message}
+        </span>
+      ) : null}
 
       {status === 'error' ? (
         <button type="button" data-testid="save-retry" disabled={busy} onClick={() => void run(retrySave)} className={BUTTON_CLASS}>
@@ -76,7 +96,7 @@ export function SaveStatus() {
             data-testid="conflict-load-latest"
             disabled={busy}
             title="Replace this project with the version saved in the other tab. Your changes here are discarded."
-            onClick={() => void run(loadLatestVersion)}
+            onClick={() => askLoadLatest()}
             className={BUTTON_CLASS}
           >
             Load latest (discard mine)
@@ -104,6 +124,7 @@ export function SaveStatus() {
           {notice}
         </span>
       ) : null}
+      <ConfirmDialog request={confirm} onCancel={() => setConfirm(null)} />
     </div>
   )
 }
