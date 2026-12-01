@@ -53,6 +53,12 @@ export type LoadOutcome =
   /** Storage itself could not be read (blocked, unavailable, an unexpected error). Nothing is known about the record. */
   | { status: 'failed'; message: string }
 
+/** A stored value exactly as it is, validated or not. Used to back up a record that cannot be opened. */
+export type RawOutcome =
+  | { status: 'found'; raw: unknown }
+  | { status: 'missing' }
+  | { status: 'failed'; message: string }
+
 export type SaveFailureKind = 'quota' | 'unavailable' | 'error'
 
 export type SaveOutcome =
@@ -73,6 +79,12 @@ export interface ProjectRepository {
   /** All records, newest first. Damaged ones are included, flagged by `damaged`. */
   list(): Promise<ListOutcome>
   load(id: string): Promise<LoadOutcome>
+  /**
+   * The stored value for `id` exactly as it is, WITHOUT validation. This is how a damaged record can be
+   * downloaded as a backup. The result must never be loaded into the editor: only `load` is allowed to
+   * hand out a project.
+   */
+  readRaw(id: string): Promise<RawOutcome>
   /**
    * Stores `project` under `project.id`.
    * `expectedRevision` is the revision the caller last saw, or `null` for "this record must not

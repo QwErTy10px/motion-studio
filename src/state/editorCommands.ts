@@ -17,6 +17,8 @@ export const {
   selectElement,
   deleteElement,
   deleteSelectedElement,
+  renameProject,
+  exportProject,
   undo,
   redo,
   beginTransaction,

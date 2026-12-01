@@ -20,6 +20,7 @@ import {
   addElementToProject,
   createEmptyProject,
   removeElementFromProject,
+  renameProject,
   updateElementInProject,
 } from '../domain/projectOperations'
 import { ok, type Result } from '../domain/result'
@@ -30,6 +31,7 @@ export interface ProjectState {
   addElement: (element: CanvasElement) => Result<void>
   updateElement: (id: string, patch: unknown) => Result<void>
   removeElement: (id: string) => Result<void>
+  renameProject: (name: unknown) => Result<void>
   /**
    * Swaps in a whole project (used to restore an earlier state, or to open a loaded one).
    * It trusts its caller: it does NOT validate. Data from outside must go through
@@ -57,6 +59,7 @@ export function createProjectStore(initialProject: MotionProject = createEmptyPr
       addElement: (element) => apply((project) => addElementToProject(project, element)),
       updateElement: (id, patch) => apply((project) => updateElementInProject(project, id, patch)),
       removeElement: (id) => apply((project) => removeElementFromProject(project, id)),
+      renameProject: (name) => apply((project) => renameProject(project, name)),
       replaceProject: (project) => set({ project }),
     }
   })

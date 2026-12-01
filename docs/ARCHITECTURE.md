@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) and Checkpoint 4 (saving in the browser's IndexedDB with autosave). Project management and JSON import and export (Checkpoint 5) are not built yet and are described only where noted.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave) and Checkpoint 5 (several projects, and JSON import and export).
 
 ## 1. Layers at a glance
 
@@ -173,6 +173,34 @@ timer fires            ->  transaction open?  yes: wait, the end of the transact
 **Leaving the page.** `ui/usePersistenceLifecycle.ts` calls `flushSave` on `visibilitychange` (hidden) and `pagehide`, and asks the browser to confirm leaving only when work is at risk. A flush writes the project as of the last COMPLETED edit (`committedProject()`: while a transaction is open, the project it remembered when it began, which includes every earlier finished edit). So an unfinished drag or half-typed value never reaches the disk, even when the tab is hidden mid-gesture; finishing the gesture saves it as usual, and cancelling it needs no write. The remaining data-loss window is described in SAVE-12 and ROADMAP L-18.
 
 **Status.** `persistenceStore.ts` holds `idle | loading | saved | unsaved | saving | error | conflict`, a message and a notice. `ui/SaveStatus.tsx` renders it in the toolbar inside a polite live region, with Retry and the two conflict buttons.
+
+### Several projects: switching, deleting, importing (Checkpoint 5)
+
+**Where the code is.** `state/projectManagement.ts` holds the operations (list, create, open, rename, duplicate, delete, import). It adds no storage rule and no new source of truth: it composes the repository, the domain (`importProjectJson`, `renameProject`, `copyProject`) and two primitives that the autosave coordinator exposes, `settle` and `switchTo`. The UI (`ProjectsDialog.tsx`, `ConfirmDialog.tsx`) only shows the list and calls those operations through `state/persistenceCommands.ts`; `ui/fileTransfer.ts` handles the browser's download and file reading.
+
+**Why `settle` and `switchTo` live in the coordinator.** Only the coordinator knows which project autosave is writing to, which revision it last saw, and whether a write is running. Changing the open project touches all of that, so it is the one place allowed to do it.
+
+**Every operation that changes the open project does the same three steps.**
+
+```
+1. read and validate the target       a missing or damaged project is refused while nothing has changed
+2. settle (the project being left)    finish an open gesture, stop the autosave timer, wait for a write in
+                                      flight, then SAVE what is unsaved.
+                                      Cannot save (failed write, conflict)?  refuse, with unsaved: true.
+3. switchTo (the target)              loadProject (validated, history cleared), selection cleared, a conflict
+                                      forgotten, "last opened" updated. Refused if the open project changed
+                                      after step 2.
+```
+
+- *Why a refusal says `unsaved`:* the dialog then asks "Discard unsaved changes?" in words that name the reason, and repeats the operation with `discardUnsaved`. Unsaved work is never dropped without that choice, and Export JSON stays available as a backup.
+- *Why step 3 re-checks:* an edit could slip in between steps 2 and 3. Opening the other project would throw it away silently, so the switch is refused instead and nothing is lost.
+- *Stale writes:* step 2 waits for any write in flight and clears the timer, and step 3 starts a new "epoch", so a result from the old project can never touch the new one. Autosave only ever writes to the project that is open.
+- *Deleting the open project:* it settles without saving (the changes go with it), opens another project first (the newest readable one, or a new empty project), and only then removes the record. If the switch is refused, nothing is deleted. A deleted project can therefore never be recreated by a pending autosave. If another TAB deletes a project this tab has open, this tab's next save fails the revision check and shows the conflict message (it never recreates the record).
+- *Import:* the file is validated first (so a bad file never asks about unsaved work), then gets a NEW project id, is saved, and only then replaces the open project. A failure at any point leaves the open project as it was.
+- *Damaged records:* they are listed (the repository returns them flagged), can be downloaded exactly as stored (`readRaw`) and deleted after a confirmation, and can never be opened, renamed, duplicated or overwritten.
+- *One at a time:* a second operation while one is running is refused, not queued.
+
+**Dialogs.** Both dialogs are the browser's native `<dialog>` opened with `showModal()`: the editor behind is inert, Tab stays inside, Escape closes. `useEditorShortcuts` ignores keys pressed inside a dialog, so Delete or Ctrl+Z there cannot change the editor behind it.
 
 ## 3b. UI layer (`src/ui/`)
 
@@ -400,6 +428,8 @@ Three layers, because each catches different mistakes.
 | `persistence/repository.test.ts` | The repository contract, run against BOTH the in-memory and the IndexedDB (fake-indexeddb) repositories: save and load, revisions, stale writes, damaged records never loaded or destroyed, list, remove, last opened. |
 | `persistence/indexedDbRepository.test.ts` | Database creation and version, two connections (two tabs) and atomic conflicts, a full disk, no IndexedDB at all, a failed open retried. |
 | `state/projectPersistence.test.ts` | Autosave with fake timers and a repository the test controls: startup recovery, debounce, max wait, transactions, undo/redo, edits during a save, failures and retry, conflicts and both recovery choices, cleanup. |
+| `state/projectManagement.test.ts` | Create, open, rename, duplicate, delete and import on fake timers and a controllable repository: switching with pending, in-flight and unfinished work, history and selection reset, refused switches and the discard choice, conflicts, deleting with pending writes, bad import files, damaged records, export. |
+| `domain/projectTransfer.test.ts` | `renameProject`, `importProjectJson` (new id, size, JSON, version), the element limit and `exportFileName`. |
 | `testing/lockfile.test.ts` | Every package in `package-lock.json` has entries for everything it depends on (what npm 10's `npm ci` checks; catches the TD-15 problem), and the check itself. |
 | `domain/projectCopy.test.ts` | `copyProject`: new id, name suffix, name limit, original untouched. |
 | `testing/imports.test.ts` | The import reader that the boundary tests rely on (including a file that starts with a byte-order mark). |
@@ -432,6 +462,7 @@ The runner (`scripts/browser-verify/run.mjs`) starts its own Vite server, drives
 | `transforms` | Move, resize (all 8 handles, grow and shrink) and rotate at many angles, repeated gestures, rejected gestures, selection changes, clipping. Expected values are computed independently from geometry. |
 | `robustness` | A scrolled workspace, window resizing, scrollbar and right-click presses, extreme positions. |
 | `history` | Undo and redo: toolbar buttons and tooltips, shortcuts (including the Cmd keys), a whole drag, resize or rotation as exactly one step with exact restored geometry, clicks and no-op drags creating nothing, Escape cancelling a gesture, an interrupted gesture, property-field editing as one step, native text undo left alone. |
+| `projects` | The Projects dialog on real IndexedDB: create, open, rename, duplicate, delete with confirmation, switching with unsaved work, export (a real download) and import round trip, every kind of bad file, damaged records (backup and delete), failed saves, two tabs, unusable storage, and keyboard shortcuts blocked behind a dialog. |
 | `persistence` | Real IndexedDB in Edge: an edit survives a reload; the status at each moment; one write for a burst and for a whole drag, none for a cancelled one; undo and redo saved; a failing disk and Retry; leaving the page; hiding the page mid-drag and mid-typing (only finished edits are written); the loading lock (the first storage open is held back so the Loading state can be inspected); two tabs and both conflict choices; damaged and unreadable storage. Writes are counted by wrapping `IDBObjectStore.put`. |
 | `accessibility` | Landmarks and headings, accessible names, Tab reachability and order, visible focus, keyboard activation, and a contrast audit of every visible text item in three states. |
 | `screenshots` | Not a test. Opt-in (`npm run screenshots`); writes the images in `docs/images/`. |
@@ -557,7 +588,7 @@ Remaining cost and limits:
 
 ## 11. Bundle size
 
-`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **595 kB minified, 187 kB gzip** (it was 581 and 182 before Checkpoint 4, which added `idb`, about 3 kB, and the saving code; the table below is from `npm run analyze:bundle` after Checkpoint 4). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
+`vite build` warns that a chunk is larger than 500 kB after minification. The single JavaScript file is **613 kB minified, 192 kB gzip** (it was 595 and 187 before Checkpoint 5, which added the Projects dialog and the project operations, and 581 and 182 before Checkpoint 4; the per-package table below is from `npm run analyze:bundle` after Checkpoint 4 and was not re-run). `npm run analyze:bundle` attributes the minified bytes to packages through the source map:
 
 | Contributor | Minified | Share |
 |---|---|---|

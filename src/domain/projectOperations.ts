@@ -14,7 +14,7 @@
  */
 import { produce } from 'immer'
 import { fail, ok, type Result } from './result'
-import { canvasElementSchema, elementPatchSchema, firstErrorMessage, LIMITS, type ElementPatch } from './schema'
+import { canvasElementSchema, elementPatchSchema, firstErrorMessage, LIMITS, projectNameSchema, type ElementPatch } from './schema'
 import type { CanvasElement, ElementStyle, MotionProject } from './types'
 
 export const DEFAULT_CANVAS = { width: 960, height: 540, backgroundColor: '#1b1e27' } as const
@@ -40,6 +40,17 @@ export function copyProject(project: MotionProject): MotionProject {
   return { ...project, id: crypto.randomUUID(), name: `${project.name.slice(0, room).trimEnd()}${suffix}` }
 }
 
+/**
+ * The same project with another name. The name is validated like any project name (trimmed, 1 to 100
+ * characters). Naming a project what it is already called returns the SAME object, so it is not a change.
+ */
+export function renameProject(project: MotionProject, name: unknown): Result<MotionProject> {
+  const parsed = projectNameSchema.safeParse(name)
+  if (!parsed.success) return fail(firstErrorMessage(parsed.error))
+  if (parsed.data === project.name) return ok(project)
+  return ok({ ...project, name: parsed.data })
+}
+
 export function findElement(project: MotionProject, id: string): CanvasElement | undefined {
   return project.elements.find((element) => element.id === id)
 }
@@ -49,6 +60,9 @@ export function addElementToProject(project: MotionProject, element: CanvasEleme
   const parsed = canvasElementSchema.safeParse(element)
   if (!parsed.success) return fail(firstErrorMessage(parsed.error))
   if (findElement(project, element.id)) return fail(`An element with id "${element.id}" already exists`)
+  if (project.elements.length >= LIMITS.elements.maxCount) {
+    return fail(`A project can have at most ${LIMITS.elements.maxCount} elements`)
+  }
 
   // Store the VALIDATED copy, not the caller's object. The schema normalises some values (it trims
   // names), so the copy is what was actually checked, and the caller keeps no reference into the project.

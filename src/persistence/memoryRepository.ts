@@ -37,6 +37,10 @@ export function createMemoryRepository(now: () => number = Date.now): MemoryRepo
       return read.ok ? { status: 'loaded', stored: read.stored } : { status: 'damaged', reason: read.reason }
     },
 
+    async readRaw(id) {
+      return records.has(id) ? { status: 'found', raw: structuredClone(records.get(id)) } : { status: 'missing' }
+    },
+
     async save(project: MotionProject, expectedRevision): Promise<SaveOutcome> {
       const existing = records.get(project.id)
       // `null` means "must not exist yet". A damaged record has no readable revision: it counts as a conflict

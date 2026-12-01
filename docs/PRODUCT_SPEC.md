@@ -29,10 +29,11 @@ Phase 1 delivers the **static editor**: everything needed to build a layout, wit
 - Disabled Preview and Export buttons and a timeline placeholder.
 - Editing an element's name, text or label, background and text colour, font size, font weight and border radius (Phase 1.5, Checkpoint 3).
 - Automatic saving in the browser, restoring after a reload, a save indicator, and protection against two tabs overwriting each other (Phase 1.5, Checkpoint 4).
+- Several projects: create, open, rename, duplicate and delete them from a Projects dialog, and back them up or move them with JSON export and import (Phase 1.5, Checkpoint 5).
 
 ### Out of scope (not built, do not start without a decision)
 
-Playback, timeline, keyframes and animation engine · a project list, opening, renaming or deleting projects, and JSON import and export (Phase 1.5, Checkpoint 5) · saving to a server or the cloud · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · font family, borders, shadows, gradients · mobile layout.
+Playback, timeline, keyframes and animation engine · saving to a server or the cloud · code or video export · AI features, MCP, RAG · accounts, authentication · backend · multi-select, grouping, layer reordering, snapping, zoom · font family, borders, shadows, gradients · mobile layout.
 
 ## 4. Functional requirements
 
@@ -181,7 +182,26 @@ History is kept in memory only. It is lost when the page is reloaded (see ROADMA
 
 **Not guaranteed:** the browser can close a page before an IndexedDB write finishes. Hiding the page starts the write as early as possible, but a crash, a killed process or a power cut can lose up to about one second of the latest changes (ROADMAP L-18). An unfinished drag or half-typed value is deliberately not written, so it is lost too if the page dies while it is open.
 
-The remaining Phase 1.5 behaviour (project management and JSON files) gets its own requirement IDs when that checkpoint is built.
+### 4.12 Project management and JSON files (Phase 1.5, Checkpoint 5)
+
+| ID | Requirement | Verified by |
+|---|---|---|
+| PM-1 | The project name in the toolbar opens a Projects dialog (a modal dialog: the editor behind it cannot be used, Escape closes it, focus returns to the button). It lists every saved project, newest first, marks the open one, and shows when each was last saved. | B `projects` |
+| PM-2 | A new project can be created. It opens empty with no history and nothing selected. | U `projectManagement`; B `projects` |
+| PM-3 | A saved project can be opened. Opening saves the project being left first, clears history and selection, and is what a reload restores. | U `projectManagement`; B `projects` |
+| PM-4 | Switching never loses work: changes still waiting for autosave, an unfinished gesture and a write in progress are all settled into the project they belong to before the other opens, and nothing is ever written to the wrong project. If the open project cannot be saved (a failed save, or a conflict with another tab), switching is refused and the user is asked, in words that name what is lost, whether to discard the changes. Export remains available as a backup. | U `projectManagement`; B `projects` |
+| PM-5 | A project can be renamed (1 to 100 characters, trimmed). Renaming the open project is an undoable edit; another project is renamed directly in storage, and refused if it changed in another tab. | U `projectManagement`, `projectTransfer`; B `projects` |
+| PM-6 | A project can be duplicated. The copy is named "<name> (copy)", has a new id, includes changes not yet autosaved, and the open project stays open. | U `projectManagement`; B `projects` |
+| PM-7 | A project can be deleted after a confirmation that says what is lost and that it cannot be undone. Deleting the open project opens another one (the newest readable, or a new empty project) before the record is removed, so no pending autosave can bring the project back. | U `projectManagement`; B `projects` |
+| PM-8 | Export downloads the open project as `<name>.motion.json` (characters not allowed in file names replaced). The file holds the project only: schemaVersion, id, name, canvas and elements; no history, no selection, no storage metadata. It contains the latest completed work, without waiting for autosave. | U `projectManagement`; B `projects` |
+| PM-9 | Import reads a JSON file through the same validation as any outside data, adds it as a NEW project (always a new id, so an import can never overwrite a project, even one exported from this browser) and opens it. | U `projectManagement`, `projectTransfer`; B `projects` |
+| PM-10 | A file that is too large (over 5 MB), not JSON, not a project, from a newer version of the app, invalid, with duplicate element ids, or with more than 1000 elements is refused with an explanation. Nothing changes: the open project, its unsaved work and storage are untouched, and no discard question is asked. | U `projectManagement`, `projectTransfer`; B `projects` |
+| PM-11 | A saved record that cannot be opened (damaged, or from a newer version) stays in the list, marked "Cannot be opened" with the reason. It can be downloaded exactly as stored, or deleted after a confirmation; it can never be opened, renamed, duplicated or overwritten. | U `projectManagement`; B `projects` |
+| PM-12 | The two-tab protection of Checkpoint 4 still applies: a stale save is refused, "Load latest" and "Keep mine as a copy" still work, and a project deleted in another tab is never recreated by this tab. | U `projectManagement`, `projectPersistence`; B `projects`, `persistence` |
+| PM-13 | Only one project operation runs at a time. If storage cannot be read or written, the operation fails with a message and the open project is unchanged. | U `projectManagement`; B `projects` |
+| PM-14 | While a dialog is open, keyboard shortcuts (Delete, Undo, Redo) do not act on the editor behind it. | B `projects` |
+
+Projects live in this browser only; there is no project search, folders, or sharing between devices (ROADMAP L-21 to L-24).
 
 ## 5. Non-functional requirements
 

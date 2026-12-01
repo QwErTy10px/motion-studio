@@ -140,4 +140,53 @@ export async function run({ open, openTab, shot, check }) {
   check('saved docs/images/editor-save-conflict.png (another tab saved first: both recovery choices)', (await tabB.getByTestId('conflict-keep-copy').isVisible()))
   await tabB.close()
   await tabA.close()
+
+  // The Projects dialog: several projects, one open, one that cannot be opened; then a delete confirmation.
+  const projects = await open({ width: 1440, height: 900 })
+  const rename = async (from, to) => {
+    await projects.locator('[data-testid="project-row"]', { hasText: from }).getByTestId('project-rename').click()
+    await projects.getByTestId('project-rename-input').fill(to)
+    await projects.getByTestId('project-rename-input').press('Enter')
+    await projects.locator('[data-testid="project-row"]', { hasText: to }).waitFor()
+  }
+  await place(projects, 'rectangle', { x: 70, y: 60, w: 400, h: 240 })
+  await projects.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+  await projects.getByTestId('projects-button').click()
+  await projects.waitForSelector('[data-testid="project-row"]')
+  await rename('Untitled Project', 'Product launch')
+  await projects.getByTestId('project-new').click()
+  await projects.waitForSelector('[data-testid="projects-dialog"]', { state: 'hidden' })
+  await projects.getByTestId('projects-button').click()
+  await projects.waitForSelector('[data-testid="project-row"]')
+  await rename('Untitled Project', 'Social teaser')
+  await projects.getByTestId('project-duplicate').first().click()
+  await projects.locator('[data-testid="project-row"]', { hasText: '(copy)' }).waitFor()
+  await projects.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const request = indexedDB.open('motion-studio')
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('projects', 'readwrite')
+          tx.objectStore('projects').put({ id: 'broken-0001', name: 'Quarterly pitch', updatedAt: Date.now() - 86_400_000, revision: 3, project: { half: 'written' } })
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+        }
+      }),
+  )
+  await projects.getByTestId('projects-close').click()
+  await projects.getByTestId('projects-button').click()
+  await projects.locator('[data-testid="project-row"][data-damaged="true"]').waitFor()
+  await projects.waitForTimeout(300)
+  await shot(projects, 'editor-projects-dialog', true)
+  check('saved docs/images/editor-projects-dialog.png (the open project, others, a copy and a damaged record)', (await projects.locator('[data-testid="project-row"]').count()) === 4)
+  await projects.locator('[data-testid="project-row"][data-damaged="true"]').getByTestId('project-delete').click()
+  await projects.waitForSelector('[data-testid="confirm-dialog"][open]')
+  await projects.waitForTimeout(300)
+  await shot(projects, 'editor-projects-delete-confirm', true)
+  check('saved docs/images/editor-projects-delete-confirm.png (deleting asks first and says what is lost)', (await projects.getByTestId('confirm-message').innerText()).includes('cannot be undone'))
+  await projects.getByTestId('confirm-cancel').click()
+  await projects.close()
 }

@@ -237,6 +237,16 @@ describe.each(factories)('%s repository', (_name, create) => {
       expect(await h.raw('bad')).toBeUndefined()
     })
 
+    it('reads a record back exactly as stored, even a damaged one, and reports a missing one', async () => {
+      const damaged = { id: 'bad', name: 'Pitch', updatedAt: 7, revision: 2, project: { half: true } }
+      await h.seed('bad', damaged)
+      await h.repository.save(projectWithElements('good', 1), null)
+      expect(await h.repository.readRaw('bad')).toEqual({ status: 'found', raw: damaged })
+      const good = await h.repository.readRaw('good')
+      expect(good.status === 'found' && (good.raw as { revision: number }).revision).toBe(1)
+      expect(await h.repository.readRaw('ghost')).toEqual({ status: 'missing' })
+    })
+
     it('remembers the last opened project id', async () => {
       expect(await h.repository.getLastOpenedId()).toBeNull()
       await h.repository.setLastOpenedId('p1')

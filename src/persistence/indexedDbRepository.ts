@@ -22,7 +22,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { MotionProject } from '../domain/types'
 import { readRecord, readRevision, sortSummaries, summarize, toRecord } from './records'
-import type { ListOutcome, LoadOutcome, ProjectRepository, SaveFailureKind, SaveOutcome } from './repository'
+import type { ListOutcome, LoadOutcome, ProjectRepository, RawOutcome, SaveFailureKind, SaveOutcome } from './repository'
 
 export const DEFAULT_DATABASE_NAME = 'motion-studio'
 /** The version of the database layout (not of the project format). See the file header. */
@@ -113,6 +113,16 @@ export function createIndexedDbRepository(options: IndexedDbOptions = {}): Proje
         if (raw === undefined) return { status: 'missing' }
         const read = readRecord(id, raw)
         return read.ok ? { status: 'loaded', stored: read.stored } : { status: 'damaged', reason: read.reason }
+      } catch (error) {
+        return { status: 'failed', message: describeError(error).message }
+      }
+    },
+
+    async readRaw(id): Promise<RawOutcome> {
+      try {
+        const db = await database()
+        const raw = await db.get('projects', id)
+        return raw === undefined ? { status: 'missing' } : { status: 'found', raw }
       } catch (error) {
         return { status: 'failed', message: describeError(error).message }
       }

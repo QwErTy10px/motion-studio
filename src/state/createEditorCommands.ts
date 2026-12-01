@@ -19,7 +19,7 @@
  * The pure rules are in `history.ts`; the section marked "History" below applies them to the stores.
  */
 import { createElement } from '../domain/elementFactory'
-import { parseProject } from '../domain/projectJson'
+import { exportFileName, parseProject, serializeProject } from '../domain/projectJson'
 import { findElement } from '../domain/projectOperations'
 import { fail, ok, type Result } from '../domain/result'
 import type { ElementType } from '../domain/types'
@@ -59,6 +59,16 @@ export interface EditorCommands {
    * It is a different document, so the undo and redo history is cleared.
    */
   loadProject: (input: unknown) => Result<void>
+
+  /** Renames the open project (1 to 100 characters, trimmed). Undoable, and saved like any other change. */
+  renameProject: (name: unknown) => Result<void>
+  /**
+   * The open project as a downloadable JSON file: `{ fileName, json }`. It is the project as of the last
+   * COMPLETED edit (the same one autosave writes), so an unfinished drag or half-typed value is not in
+   * it, and it does not wait for autosave. It holds only the project itself: no history, no selection,
+   * and none of the storage metadata (revision, save time).
+   */
+  exportProject: () => Result<{ fileName: string; json: string }>
 
   /** Goes back one step, restoring the project and the selection. Fails if there is nothing to undo or a transaction is open. */
   undo: () => Result<void>
@@ -225,6 +235,14 @@ export function createEditorCommands(stores: EditorStores, options: EditorComman
     return deleteElement(selectedElementId)
   }
 
+  const renameProject = (name: unknown): Result<void> =>
+    recorded('Rename project', () => projectStore.getState().renameProject(name))
+
+  const exportProject = (): Result<{ fileName: string; json: string }> => {
+    const project = historyStore.getState().open?.before.project ?? projectStore.getState().project
+    return ok({ fileName: exportFileName(project.name), json: serializeProject(project) })
+  }
+
   const loadProject = (input: unknown): Result<void> => {
     const parsed = parseProject(input)
     if (!parsed.ok) return parsed
@@ -247,6 +265,8 @@ export function createEditorCommands(stores: EditorStores, options: EditorComman
     deleteElement,
     deleteSelectedElement,
     loadProject,
+    renameProject,
+    exportProject,
     undo,
     redo,
     beginTransaction,

@@ -13,6 +13,8 @@ export function useEditorShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
+      // A modal dialog (Projects, a confirmation) is in front of the editor: Delete or Ctrl+Z there must not act on what is behind it.
+      if (target?.closest('dialog')) return
       const shortcut = matchEditorShortcut({ ...keyFields(event), target })
       if (!shortcut) return
 

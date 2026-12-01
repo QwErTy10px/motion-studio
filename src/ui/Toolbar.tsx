@@ -1,12 +1,14 @@
 /**
- * Top toolbar: app identity, project name, canvas size and the save status on the left,
+ * Top toolbar: app identity, the project name (a button that opens the Projects dialog), canvas size and the save status on the left,
  * and the Undo / Redo buttons and the Preview / Export placeholders on the right.
  *
  * Preview and Export are intentionally DISABLED: playback and code export are
  * not part of Phase 1. They are shown so the layout is final.
  */
-import { Clapperboard, Download, Play } from 'lucide-react'
+import { Clapperboard, Download, FolderOpen, Play } from 'lucide-react'
+import { useState } from 'react'
 import { HistoryButtons } from './HistoryButtons'
+import { ProjectsDialog } from './ProjectsDialog'
 import { SaveStatus } from './SaveStatus'
 import { useProjectStore } from './useStores'
 
@@ -16,6 +18,7 @@ export function Toolbar() {
   const projectName = useProjectStore((state) => state.project.name)
   const canvasWidth = useProjectStore((state) => state.project.canvas.width)
   const canvasHeight = useProjectStore((state) => state.project.canvas.height)
+  const [projectsOpen, setProjectsOpen] = useState(false)
 
   return (
     <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-3">
@@ -27,9 +30,19 @@ export function Toolbar() {
           <h1 className="m-0 text-[13px] font-semibold tracking-tight">Motion Studio</h1>
         </div>
         <span className="h-5 w-px bg-line" aria-hidden="true" />
-        <span className="text-[13px] text-muted" data-testid="project-name">
-          {projectName}
-        </span>
+        <button
+          type="button"
+          data-testid="projects-button"
+          aria-haspopup="dialog"
+          title="Projects: open, create, rename, import and export"
+          onClick={() => setProjectsOpen(true)}
+          className="flex h-8 max-w-64 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted transition-colors hover:bg-raised hover:text-ink"
+        >
+          <FolderOpen size={14} aria-hidden="true" className="shrink-0" />
+          <span className="truncate" data-testid="project-name">
+            {projectName}
+          </span>
+        </button>
         <span className="rounded bg-raised px-1.5 py-0.5 text-[11px] tabular-nums text-faint">
           {canvasWidth} × {canvasHeight}
         </span>
@@ -59,6 +72,7 @@ export function Toolbar() {
           Export
         </button>
       </div>
+      <ProjectsDialog open={projectsOpen} onClose={() => setProjectsOpen(false)} />
     </header>
   )
 }

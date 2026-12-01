@@ -92,7 +92,7 @@ function unnamedControls() {
 export async function run({ open, shot, check }) {
   const page = await open()
 
-  // ── Structure ─────────────────────────────────────────────────────────
+  // â”€â”€ Structure â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const structure = await page.evaluate(() => ({
     lang: document.documentElement.lang,
     title: document.title,
@@ -107,11 +107,11 @@ export async function run({ open, shot, check }) {
   check('exactly one h1, one banner and one main landmark', structure.h1 === 1 && structure.banner === 1 && structure.main === 1, JSON.stringify(structure))
   check('every nav, aside and section has an accessible label', structure.nav && structure.asideLabelled && structure.sectionsLabelled, JSON.stringify(structure))
 
-  // ── Contrast: empty editor ────────────────────────────────────────────
+  // â”€â”€ Contrast: empty editor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   let audit = await page.evaluate(auditContrast)
   check(`contrast, empty editor: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
 
-  // ── Build a typical state ─────────────────────────────────────────────
+  // â”€â”€ Build a typical state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const rect = await addElement(page, 'rectangle')
   const circle = await addElement(page, 'circle')
   await addElement(page, 'text')
@@ -124,11 +124,11 @@ export async function run({ open, shot, check }) {
   check(`contrast, with a validation error showing: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
   await page.getByTestId('prop-x').press('Escape')
 
-  // ── Accessible names ──────────────────────────────────────────────────
+  // â”€â”€ Accessible names â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const unnamed = await page.evaluate(unnamedControls)
   check('every button and input has an accessible name', unnamed.length === 0, unnamed.join('\n'))
 
-  // ── Keyboard reachability and focus visibility ────────────────────────
+  // â”€â”€ Keyboard reachability and focus visibility â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   await page.locator('body').click({ position: { x: 5, y: 5 } }) // park focus at the page
   await page.evaluate(() => document.activeElement?.blur())
   const visited = []
@@ -155,13 +155,13 @@ export async function run({ open, shot, check }) {
   const expected = ['undo-button', 'toolbox-text', 'toolbox-rectangle', 'toolbox-circle', 'toolbox-button', 'prop-x', 'prop-y', 'prop-width', 'prop-height', 'prop-rotation', 'prop-opacity', 'delete-element']
   const missing = expected.filter((id) => !visited.includes(id))
   check('Tab reaches the toolbox, every canvas element, every layer row, every property field and Delete', missing.length === 0 && visited.filter((id) => id.startsWith('canvas-element-')).length === 3 && visited.filter((id) => id.startsWith('layer-')).length === 3, `visited=${JSON.stringify(visited)} missing=${JSON.stringify(missing)}`)
-  // The toolbar comes first in reading order. Undo is enabled here (elements were added), and Redo is disabled
-  // (nothing was undone), so Tab skips it. Then comes the toolbox.
-  check('Tab order is logical: toolbar Undo first (Redo is disabled and skipped), then the toolbox', visited[0] === 'undo-button' && visited[1] === 'toolbox-text', visited.slice(0, 2).join(', '))
+  // The toolbar comes first in reading order: the project name (it opens the Projects dialog), then Undo. Undo is
+  // enabled here (elements were added) and Redo is disabled (nothing was undone), so Tab skips Redo. Then the toolbox.
+  check('Tab order is logical: toolbar Projects button, then Undo (Redo is disabled and skipped), then the toolbox', visited[0] === 'projects-button' && visited[1] === 'undo-button' && visited[2] === 'toolbox-text', visited.slice(0, 3).join(', '))
   check('every keyboard-focused control shows a visible focus indicator', withoutIndicator.length === 0, JSON.stringify(withoutIndicator))
   check('Moveable handles are not in the tab order (keyboard users use the properties panel instead)', !visited.some((id) => id.includes('moveable')))
 
-  // ── Keyboard activation ───────────────────────────────────────────────
+  // â”€â”€ Keyboard activation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   await canvasEl(page, circle).focus()
   await page.keyboard.press('Space')
   check('Space selects a focused canvas element', (await canvasEl(page, circle).getAttribute('data-selected')) === 'true')
@@ -182,5 +182,41 @@ export async function run({ open, shot, check }) {
   await page.keyboard.press('Enter')
   check('the whole edit-and-delete flow works from the keyboard', (await page.locator('[data-testid^="canvas-element-"]').count()) === 4)
   await shot(page, 'cp4-keyboard-focus')
+
+  // â”€â”€ Contrast and names: the Projects dialog and its confirmation (Checkpoint 5) â”€â”€
+  await page.waitForSelector('[data-testid="save-status"][data-status="saved"]')
+  await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open('motion-studio')
+        request.onsuccess = () => {
+          const db = request.result
+          const tx = db.transaction('projects', 'readwrite')
+          tx.objectStore('projects').put({ id: 'broken-audit', name: 'Broken for the audit', updatedAt: 1, revision: 1, project: { half: true } })
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => reject(tx.error)
+        }
+      }),
+  )
+  await page.getByTestId('projects-button').click()
+  await page.waitForSelector('[data-testid="projects-dialog"][open]')
+  await page.waitForSelector('[data-testid="project-row"][data-damaged="true"]')
+  audit = await page.evaluate(auditContrast)
+  check(`contrast, Projects dialog with an open and a damaged project: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+  const unlabelled = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="projects-dialog"] button, [data-testid="projects-dialog"] input')]
+      .filter((node) => !(node.getAttribute('aria-label') || node.textContent?.trim()))
+      .map((node) => node.getAttribute('data-testid')),
+  )
+  check('every button and field in the Projects dialog has an accessible name', unlabelled.length === 0, JSON.stringify(unlabelled))
+  await page.locator('[data-testid="project-row"][data-damaged="true"]').getByTestId('project-delete').click()
+  await page.waitForSelector('[data-testid="confirm-dialog"][open]')
+  audit = await page.evaluate(auditContrast)
+  check(`contrast, delete confirmation: all ${audit.examined} text items are at least 4.5:1`, audit.offenders.length === 0 && audit.unreadable.length === 0, JSON.stringify(audit))
+  await page.getByTestId('confirm-cancel').click()
+  await page.getByTestId('projects-close').click()
   await page.close()
 }

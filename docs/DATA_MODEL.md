@@ -75,6 +75,7 @@ These are fixed now so that animation, export and AI tools later all mean the sa
 | Colours | `#rrggbb` (6 hex digits, either case) or the word `transparent`. No named colours, no `#rgb`, no alpha. |
 | IDs | `crypto.randomUUID()`. Never change, never reused. Elements are always referenced by id, never by array index. |
 | Layer names | `"<Type> <n>"` where `n` is one more than the highest existing number for that type (so deleting `Rectangle 1` and adding one again never creates a duplicate). Names are labels only and are not required to be unique. |
+| Elements per project | At most 1 000 (`LIMITS.elements.maxCount`), checked when a project is parsed and when an element is added. |
 | Names and spaces | Surrounding spaces are **trimmed**, not rejected: `"  Hero "` is stored as `"Hero"`. What is left must be 1 – 100 characters. |
 
 ## 3. Fields and valid ranges
@@ -184,6 +185,8 @@ The rules are enforced for loaded files, imports and every change. No project sa
 The migration runner works on a private copy of the input, so a migration that edits its input in place cannot damage the caller's data.
 
 ### Files
+
+**Export and import (Checkpoint 5).** An exported file is `serializeProject(project)`: exactly the project (`schemaVersion`, `id`, `name`, `canvas`, `elements`) as indented JSON, named `<project name>.motion.json`. It has no undo history, no selection and none of the storage metadata (`revision`, `updatedAt`). An imported file is judged by `parseProjectJson` like any outside data, must be at most 5 000 000 characters (`MAX_IMPORT_CHARACTERS`), and may hold at most 1 000 elements (`LIMITS.elements.maxCount`). `importProjectJson` then gives the project a NEW id: the file's own id belongs to the project it was exported from, and reusing it could replace that project. Element ids are kept.
 
 `serializeProject(project)` writes a project as indented JSON text, and `parseProjectJson(text)` reads it back, so a saved or exported project round-trips to an equal one (tested). Invalid JSON, a JSON value that is not a project, unknown keys, a newer version and every rule above are refused with one sentence. Project and element objects are **strict**, so a file with extra keys is rejected rather than silently stripped.
 

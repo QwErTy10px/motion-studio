@@ -50,6 +50,21 @@ import type { EditorSession } from './session'
 export const DEFAULT_DEBOUNCE_MS = 1000
 export const DEFAULT_MAX_WAIT_MS = 5000
 
+/**
+ * What an operation that changes WHICH project is open reports. `unsaved: true` means the operation was
+ * refused only because the open project has changes that could not be saved; the caller may ask the
+ * user whether to discard them and try again with a mode that allows it.
+ */
+export type ManageResult = { ok: true; message?: string } | { ok: false; error: string; unsaved?: boolean }
+
+/**
+ * What `settle` does about the open project's unsaved changes before it is left:
+ *   require  save them, and refuse if that fails or is impossible (a conflict)
+ *   try      try to save them, and carry on without them if that fails (the user agreed to discard)
+ *   skip     do not save at all (the project is being deleted)
+ */
+export type SettleMode = 'require' | 'try' | 'skip'
+
 export interface PersistenceOptions {
   debounceMs?: number
   maxWaitMs?: number
@@ -68,6 +83,25 @@ export interface ProjectPersistence {
   keepLocalAsCopy: () => Promise<Result<void>>
   /** True when closing the page now could lose work the user can still see: a failed save, a conflict, a write in flight. */
   hasRiskOfLoss: () => boolean
+
+  // ---- Used by projectManagement.ts to change which project is open ----
+  /** The id of the open project (the one autosave writes to), or `null` before startup has finished. */
+  currentProjectId: () => string | null
+  /** The open project as of its last COMPLETED edit (what autosave would write, and what an export contains). */
+  currentProject: () => MotionProject
+  /**
+   * Gets the open project ready to be left: ends an open gesture or field edit (finished, not dropped),
+   * stops the autosave timer, waits for a write in flight, then saves what is unsaved according to `mode`.
+   * Call `switchTo` right afterwards.
+   */
+  settle: (mode: SettleMode) => Promise<ManageResult>
+  /**
+   * Makes `project` (just read from storage, or just created there at `storedRevision`) the open project:
+   * it goes through `loadProject` (validated, history cleared), the selection is cleared, a conflict is
+   * forgotten, and it becomes the project to restore after a reload. Refuses, changing nothing, if the
+   * open project changed after `settle`.
+   */
+  switchTo: (project: MotionProject, storedRevision: number) => Promise<ManageResult>
   /** Stops watching and clears timers. A write already in flight still finishes, but its result is ignored. */
   dispose: () => void
 }
@@ -421,6 +455,54 @@ export function createProjectPersistence(
     return ok(undefined)
   }
 
+  const currentProjectId = (): string | null => trackedId
+
+  const currentProject = (): MotionProject => committedProject()
+
+  /** The project as it was when `settle` finished. `switchTo` refuses if the open project is no longer this one. */
+  let settledProject: MotionProject | null = null
+
+  const settle = async (mode: SettleMode): Promise<ManageResult> => {
+    if (disposed || !ready) return { ok: false, error: 'The editor is still loading' }
+    // A drag or a field being edited is FINISHED here, not dropped: the work is kept and then saved below.
+    session.commands.endTransaction()
+    clearTimer()
+    if (inFlight) await inFlight
+
+    // A project that was never stored and has nothing in it (storage was unavailable at startup and nothing
+    // was drawn) holds no work, so leaving it must not ask the user to discard anything.
+    const holdsWork = () => committedProject() !== savedProject && !(savedProject === null && committedProject().elements.length === 0)
+    if (mode !== 'skip' && !conflict && holdsWork()) await saveNow()
+
+    if (mode === 'require' && (conflict || holdsWork())) {
+      const reason = conflict
+        ? 'This project was changed in another tab, so your changes here cannot be saved'
+        : `Your changes to this project could not be saved${statusStore.getState().message ? ` (${statusStore.getState().message})` : ''}`
+      return { ok: false, unsaved: true, error: reason }
+    }
+    settledProject = projectStore.getState().project
+    return { ok: true }
+  }
+
+  const switchTo = async (project: MotionProject, storedRevision: number): Promise<ManageResult> => {
+    if (disposed) return { ok: false, error: 'The editor was closed' }
+    // Between `settle` and now an edit could have slipped in. Opening another project would throw it away
+    // silently, so refuse: nothing is lost and the caller can try again.
+    if (inFlight || settledProject === null || projectStore.getState().project !== settledProject) {
+      return { ok: false, error: 'The project changed while switching. Nothing was lost; try again.' }
+    }
+    const adopted = adopt(project, storedRevision)
+    if (!adopted.ok) return { ok: false, error: adopted.error }
+    // Duplicated projects share element ids, so a selection could survive `loadProject`. A different project starts with nothing selected.
+    session.commands.selectElement(null)
+    settledProject = null
+    conflict = false
+    lastOpenedMarked = project.id
+    await repository.setLastOpenedId(project.id) // awaited: a reload right after switching must reopen THIS project
+    setStatus({ status: 'saved', message: null })
+    return { ok: true }
+  }
+
   const hasRiskOfLoss = (): boolean => {
     const { status } = statusStore.getState()
     return status === 'error' || status === 'conflict' || status === 'saving'
@@ -432,5 +514,5 @@ export function createProjectPersistence(
     for (const stop of unsubscribe.splice(0)) stop()
   }
 
-  return { start, flush, retry, loadLatest, keepLocalAsCopy, hasRiskOfLoss, dispose }
+  return { start, flush, retry, loadLatest, keepLocalAsCopy, hasRiskOfLoss, currentProjectId, currentProject, settle, switchTo, dispose }
 }

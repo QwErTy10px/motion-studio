@@ -22,6 +22,8 @@ export const LIMITS = {
   name: { maxLength: 100 },
   /** Longest allowed element label, in characters. */
   text: { maxLength: 500 },
+  /** Most elements one project may hold. Rendering cost grows with the count (ROADMAP TD-12), and an imported file must not be able to ask for millions. */
+  elements: { maxCount: 1_000 },
 } as const
 
 /** CSS font weights come in steps of 100 (100, 200 … 900). */
@@ -62,6 +64,9 @@ function nameSchema(label: string) {
     .min(1, `${label} must not be empty`)
     .max(LIMITS.name.maxLength, `${label} must be at most ${LIMITS.name.maxLength} characters`)
 }
+
+/** A project's name: the same rule as a layer name (trimmed, 1 to 100 characters). Also used by `renameProject`. */
+export const projectNameSchema = nameSchema('Project name')
 
 const textSchema = z
   .string('Text must be text')
@@ -104,13 +109,13 @@ export const motionProjectSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     id: z.string().min(1),
-    name: nameSchema('Project name'),
+    name: projectNameSchema,
     canvas: z.strictObject({
       width: widthSchema,
       height: heightSchema,
       backgroundColor: colorSchema,
     }),
-    elements: z.array(canvasElementSchema),
+    elements: z.array(canvasElementSchema).max(LIMITS.elements.maxCount, `A project can have at most ${LIMITS.elements.maxCount} elements`),
   })
   // Ids are how everything finds an element (selection, patches, later keyframes and AI tools).
   // A file with two elements sharing an id would make those lookups ambiguous, so it is rejected.
