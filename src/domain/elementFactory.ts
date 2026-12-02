@@ -90,6 +90,7 @@ export function createElement(
     height: defaults.height,
     rotation: 0,
     opacity: 1,
+    scale: 1,
     style: { ...defaults.style },
   }
   if (defaults.text !== undefined) element.text = defaults.text

@@ -7,6 +7,7 @@
 import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CURRENT_SCHEMA_VERSION } from '../domain/migrations'
 import { addElementToProject, createEmptyProject } from '../domain/projectOperations'
 import { createElement } from '../domain/elementFactory'
 import { unwrap } from '../testing/unwrap'
@@ -37,7 +38,7 @@ describe('database initialisation', () => {
     const repository = createIndexedDbRepository({ databaseName: freshName() })
     await repository.save(project(), null)
     const loaded = await repository.load('p1')
-    expect(loaded.status === 'loaded' && loaded.stored.project.schemaVersion).toBe(1)
+    expect(loaded.status === 'loaded' && loaded.stored.project.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
   })
 
   it('data survives closing and reopening (a new repository on the same database)', async () => {

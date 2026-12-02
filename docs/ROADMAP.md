@@ -8,7 +8,7 @@ Written for: the project owner, who decides what happens after Phase 1. Everythi
 |---|---|---|
 | **1: Editor foundation** | Data model, validated domain operations, stores and commands, canvas, selection, layers, move/resize/rotate, properties panel, delete, tests, docs | **Complete and approved** |
 | **1.5: Editor infrastructure** | Creatable stores, stricter validation and migrations, undo/redo, IndexedDB persistence with autosave, project management and JSON import/export, editable names/text/styles, pinned Moveable, CI | **Complete and approved. All six checkpoints approved and pushed.** See "Phase 1.5 checkpoints", the final verification below and the triage in section 4 |
-| 2: Foundations for animation | Whatever Phase 1.5 does not cover | **Not started.** The user will plan it separately; nothing here is approved |
+| 2: Animation engine | The approved Phase 2 plan, six checkpoints: 1 data model and schema v2, 2 engine, 3 rendering pipeline and playback, 4 timeline view, 5 keyframe editing, 6 integration, accessibility, performance and docs | **In progress. Checkpoint 1 (data model, schema v2) is complete and approved; Checkpoints 2 to 6 have not been started.** |
 | 3: Animation | Tracks, keyframes, timeline, playback | Proposed |
 | 4: Output | Export | Proposed |
 | 5: AI and MCP | Tool layer over the same operations | Proposed |
@@ -29,6 +29,19 @@ The order differs slightly from the first proposal so that CI exists before the 
 **Final verification at the end of Phase 1.5** (all run from PowerShell on the final tree): typecheck and lint clean with **0 warnings** (including the `jsx-a11y` rules); **820 unit tests** in 34 files; **564 browser checks** in Edge; a real `npm ci` plus all checks in a clean copy under Node 22 and npm 10 (`npm run verify:clean-install`); `npx --yes npm@10 ci --dry-run` clean; **both GitHub Actions jobs green** on every pushed checkpoint. Bundle 614 kB minified, 192 kB gzip. Drag cost at 24, 100 and 300 elements is unchanged since before saving existed (A/B in one session, ARCHITECTURE §10); at the 1 000-element limit it is about 17 ms per move (TD-12). Baselines along the way (unit tests and browser checks): Phase 1 212 and 203, Checkpoint 1 417 and 203, Checkpoint 2 489 and 289, Checkpoint 3 587 and 385, Checkpoint 4 726 and 458, Checkpoint 5 812 and 542, Checkpoint 6 820 and 564. **Remaining limitations and debt** are written down in sections 3 and 4; none blocks Phase 2.
 
 Decisions the user made for this phase: use the `idb` wrapper (with `fake-indexeddb` for tests); Escape in a property field restores the value from before the edit; if two tabs edit one project, a save never silently overwrites the other (detect the conflict and ask).
+
+### Phase 2 checkpoints (approved plan)
+
+| # | Checkpoint | Status |
+|---|---|---|
+| 1 | **Data model and schema v2.** Animation types, validation, the version 1 to 2 migration, the pure keyframe and duration operations, `scale`, the id rules, the 10 MB import limit with a computed size bound. | **Approved** |
+| 2 | **Engine.** Easing, interpolation and frame evaluation as pure functions. | Not started |
+| 3 | **Rendering pipeline and playback.** Per-element subscriptions (TD-12) and the playback store and controller. | Not started |
+| 4 | **Timeline view and scrubbing.** Including the duration confirmation (see "Carried forward" below). | Not started |
+| 5 | **Keyframe editing.** Auto-key from the panel and canvas, moving keyframes, the inspector. | Not started |
+| 6 | **Integration, accessibility, performance and final verification.** | Not started |
+
+**Final verification of Checkpoint 1** (all run from PowerShell on the final tree): typecheck clean; **0 lint findings**; **1125 unit tests** in 38 files; **698 browser checks** in Edge; build 618.83 kB (193.35 kB gzip); a real `npm ci` plus all checks in a clean copy under Node 22 and npm 10 (`npm run verify:clean-install`) passed. Baselines before it: Phase 1.5 ended at 820 unit tests and 564 browser checks. **The largest legal project is at most 9,427,642 bytes (computed upper bound; 9,355,630 measured) against the 10,000,000 limit.** TD-35 (ids and the size claim) is resolved; TD-36 stays open (see section 4).
 
 ### Proposed order, and why
 
@@ -82,8 +95,12 @@ Small, concrete steps that make Phase 2 cheaper. None changes behaviour.
 | L-27 | **There is no `prefers-reduced-motion` handling.** The only motion is a 150 ms colour fade. | Needed once animation previews exist. |
 | L-21 | **The Projects dialog is a plain list.** No search, sorting, folders, thumbnails or element counts; the list is newest first. With hundreds of projects it would need paging. | Storage already returns everything in one call. |
 | L-22 | **Duplicate does not open the copy**, and names may repeat (two projects can have the same name; they are told apart by the Open badge and the save time). | Open the copy from the list. A unique-name rule could be added with the TD-24 work. |
-| L-23 | **Import limits are 5 MB of text and 1 000 elements per project.** A file over the size is refused before it is read; the check is on bytes in the browser and on characters in the domain, so a multi-byte file just under 5 MB can still be refused as too large. | Raise the two constants (`MAX_IMPORT_CHARACTERS`, `LIMITS.elements.maxCount`) together with a performance check (TD-12). |
+| L-23 | **Import limits are 10 MB of text and 1 000 elements per project** (5 MB before animation). A file over the size is refused before it is read; the check is on bytes in the browser and on characters in the domain, so a multi-byte file just under 10 MB can still be refused as too large. The largest legal project is at most 9.43 MB, a margin of 5.7 %: see L-28. | Raise the two constants (`MAX_IMPORT_CHARACTERS`, `LIMITS.elements.maxCount`) together with a performance check (TD-12). |
 | L-24 | **Everything stays in this browser.** Projects are not shared between browsers or devices; export and import is the only way to move or back one up. Clearing site data deletes them. | Cloud storage is out of scope. |
+| L-28 | **The largest legal project is 9.36 MB measured and at most 9.43 MB by computation, against a 10 MB import limit: a margin of 5.7 %.** (The limit was 5 MB before animation.) Ids are restricted so that this is a bound and not just a measurement. | Raising `LIMITS.keyframes`, `LIMITS.elements`, `LIMITS.id` or the name and text lengths means raising `MAX_IMPORT_CHARACTERS` too. `projectSize.test.ts` fails if the computed bound reaches the limit. |
+| L-31 | **A legacy project id longer than 128 characters cannot be opened.** Version 1 accepted a project id of any length; version 2 allows 1 to 128 characters. The app only ever made 36-character ids and import gives every file a new id, so such a record has to be planted by hand. It is never changed or deleted by the editor: it is listed as "Cannot be opened" with the reason, can be downloaded exactly as stored, and is kept byte for byte (a browser check edits, saves and reloads around it). A file with such a project id is refused on import, although import would replace the id anyway. | The id is the storage key, so it cannot be migrated. A tool that rewrote it would have to move the record, which is a deliberate act, not an automatic one. |
+| L-29 | **A file exported by this version cannot be opened by an older build** (it is schema version 2; the older build says it is from a newer version). Older files open here. | Expected and documented; there is no downgrade. |
+| L-30 | **A scaled element cannot be resized with its handles** (they are hidden while its scale is not 1). The width and height fields in the properties panel still work, and moving and rotating still use handles. | Moveable measures the drawn (scaled) box while `width` and `height` are the unscaled size, so a handle on a scaled element would mix the two. Revisit with the animation editing checkpoint, which has to decide how handles behave on an animated scale. |
 
 ## 4. Technical debt
 
@@ -122,6 +139,10 @@ Ordered roughly by how soon it will matter.
 | TD-30 | **A rename started in the dialog and left by clicking elsewhere is saved** (blur submits), where Escape cancels. | Users may expect blur to cancel. | Decide on the convention with the CP6 focus-management work. |
 | TD-31 | **Two `ConfirmDialog` instances exist** (one in the save status, one in the Projects dialog) and share the same test ids, so a browser test must look for the one that is `[open]`. | Only tests notice. | Lift one dialog to the editor layout when a third caller appears. |
 | TD-32 | **Two places turn a storage read into a sentence** (`loadLatest` in the coordinator and `readOpenable` in project management). | A wording change must be made twice. | Share one helper if either grows. |
+| TD-33 | **Every animation operation re-checks the whole animation** (one pass over at most 20 000 keyframes) before returning. | It is a safety net so an operation can never produce a project the schema would refuse. It is invisible for a click, but a keyframe drag in Checkpoint 5 will call an operation on every mouse move. | Measure at Checkpoint 5. If it matters, check only the touched track and the cheap project-wide counters during a gesture. |
+| TD-35 | ~~**The "largest legal project fits the import limit" claim held only for ordinary ASCII ids.**~~ **Resolved in Checkpoint 1.** Found in review: ids were capped at 64 UTF-16 units but could be any characters, and appear about 31 000 times, so ids of control characters made a legal project 19.2 MB and CJK ids 13.5 MB in UTF-8 bytes. | | Element, track and keyframe ids are now 1 to 48 characters from `A-Z a-z 0-9 . _ : -`; the project id is 1 to 128 characters of any kind. Version 1 element ids are migrated deterministically (nothing references them in version 1). `projectSize.test.ts` has measured fixtures and a computed upper bound (9.43 MB). See L-31 for what remains. |
+| TD-36 | **The repository accepts a save that carries the exact stored revision even if the stored project cannot be read.** `save` compares revisions (atomically) but does not re-read the stored project, so a damaged record whose `revision` is intact can be overwritten by a caller that presents that revision. **Retained for review before project operations are exposed through AI, MCP or backend services (decision at Checkpoint 1 approval).** | Not reachable from the app: the editor only holds the revision of a record it opened, and a record that cannot be read is never opened (creating over it, or any other revision, is a conflict, tested). It does mean "a record that cannot be read is never overwritten" is a property of the app, not of the repository alone. A new caller (a tool, an MCP server, a backend) could present a revision it was not given by loading the record. | Before any such caller exists, decide whether to re-validate the stored project inside the save transaction (costs a parse per save: TD-25) or to forbid saving over an unreadable record in the repository contract. |
+| TD-34 | **The 1 to 2 migration keeps its own copy of the default duration (5 000 ms)** instead of reading `LIMITS.duration.defaultMs`, so a later edit of the limits cannot change what an old file becomes. | Two places hold the same number. | A test (`migrations.test.ts`) fails if the two differ. |
 | TD-18 | ~~The persistence boundary test checks no real files yet.~~ **Resolved in Checkpoint 4.** | | The test now reads the real persistence files and has a "finds the files" guard. |
 
 ### Triage at the end of Phase 1.5
@@ -146,6 +167,13 @@ Every limitation (L) and piece of debt (TD) above, sorted by what it means for P
 | Tooling | TD-5 test ids and Moveable class names, TD-6 Vitest under Git Bash, TD-11 and TD-28 no component tests, TD-17 import reader, TD-20 gesture cancel relies on `stopDrag`, TD-14 favicon | Convenience, or covered by the browser suites. |
 | Small code debt | TD-8, TD-9, TD-16, TD-21, TD-22, TD-29, TD-30, TD-31, TD-32 | Cosmetic or one-line costs; each has a note. |
 | Size | L-12 bundle | 614 kB minified; not a defect. |
+
+**Accepted at Checkpoint 1 approval:** the remaining limitations and debt listed above (L-28 to L-31, TD-33 to TD-36 and the older items) are accepted for now. TD-36 is the one with a stated review gate.
+
+### Carried forward to later Phase 2 checkpoints
+
+- **Checkpoint 4 (duration field).** The confirmation shown before shortening the animation must say, in plain words, that keyframes after the new end will be deleted **and that motion running past the new end will stop at the last remaining keyframe** (a segment that crossed the new end no longer travels towards a keyframe that is gone, so the look of that segment changes). A track whose keyframes are all deleted keeps looking the same. See DATA_MODEL "Shortening the animation".
+
 
 ## 5. Not planned
 

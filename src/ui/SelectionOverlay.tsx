@@ -12,7 +12,12 @@
  * in the DOM, so it must live in an unclipped parent (the "frame").
  *
  * Gestures use the same transform convention as the data model (types.ts):
- *   transform: translate(x, y) rotate(rotation), origin 50% 50%.
+ *   transform: translate(x, y) rotate(rotation) scale(scale), origin 50% 50%.
+ *
+ * SCALED ELEMENTS CANNOT BE RESIZED BY HANDLE. `width` and `height` are the UNSCALED size, while
+ * Moveable measures the drawn (scaled) box, so a resize handle on a scaled element would mix the
+ * two and the element would jump. Moving and rotating are unaffected. The resize handles are
+ * hidden while `scale` is not 1; the width and height fields in the properties panel still work.
  *
  * UNDO. One whole drag, resize or rotation is ONE undo step, however many mouse moves it has.
  * Each gesture's start handler opens a history transaction, its end handler closes it (which
@@ -124,7 +129,7 @@ export function SelectionOverlay({ container }: Props) {
         className="selection-overlay"
         origin={false}
         draggable
-        resizable
+        resizable={element.scale === 1}
         rotatable
         rotationPosition="top"
         throttleDrag={0}

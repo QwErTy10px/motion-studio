@@ -4,6 +4,7 @@
 import {
   addElement,
   approx,
+  canvasEl,
   dist,
   dragFrom,
   handleCenter,
@@ -161,5 +162,26 @@ export async function run({ open, shot, check }) {
   const otherBefore = await readElement(page, other)
   await type('x', '111')
   check('editing one element leaves the other untouched', JSON.stringify(await readElement(page, other)) === JSON.stringify(otherBefore))
+
+  // ── Scale (schema version 2) ──────────────────────────────────────────
+  await page.locator('[data-testid^="layer-"]', { hasText: name }).click()
+  const resizeHandles = () => page.locator('.moveable-direction.moveable-control').count()
+  check('the panel has a Scale field, showing 1 for an element that was never scaled', (await page.getByTestId('prop-scale').inputValue()) === '1')
+  check('an unscaled element has its 8 resize handles', (await resizeHandles()) === 8)
+  const plain = await canvasEl(page, name).boundingBox()
+  const plainStored = await readElement(page, name)
+  await type('scale', '2')
+  const doubled = await canvasEl(page, name).boundingBox()
+  check('Scale 2 draws the element twice as large', approx(doubled.width, plain.width * 2, 2) && approx(doubled.height, plain.height * 2, 2), `${plain.width} -> ${doubled.width}`)
+  check('it grows about its centre (the centre does not move)', approx(doubled.x + doubled.width / 2, plain.x + plain.width / 2, 2) && approx(doubled.y + doubled.height / 2, plain.y + plain.height / 2, 2))
+  const scaledStored = await readElement(page, name)
+  check('width, height and position are unchanged: scale is a separate value', scaledStored.w === plainStored.w && scaledStored.h === plainStored.h && scaledStored.x === plainStored.x && scaledStored.y === plainStored.y)
+  check('while scaled, the resize handles are hidden but the rotation handle stays', (await resizeHandles()) === 0 && (await page.locator('.moveable-rotation-control').count()) === 1)
+  await type('scale', '0')
+  check('Scale 0 is refused with the domain message, and the element keeps its last valid scale', (await error(page, 'scale').innerText()) === 'Scale must be at least 0.01' && approx((await canvasEl(page, name).boundingBox()).width, plain.width * 2, 2))
+  await type('scale', '1000')
+  check('Scale 1000 is refused as too large', (await error(page, 'scale').innerText()) === 'Scale must be at most 100')
+  await type('scale', '1')
+  check('back to 1: the resize handles return and the size is as before', (await resizeHandles()) === 8 && approx((await canvasEl(page, name).boundingBox()).width, plain.width, 2))
   await page.close()
 }

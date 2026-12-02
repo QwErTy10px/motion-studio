@@ -13,6 +13,7 @@
  * keep the same object identity, which lets React skip re-rendering them.
  */
 import { produce } from 'immer'
+import { CURRENT_SCHEMA_VERSION } from './migrations'
 import { fail, ok, type Result } from './result'
 import { canvasElementSchema, elementPatchSchema, firstErrorMessage, LIMITS, projectNameSchema, type ElementPatch } from './schema'
 import type { CanvasElement, ElementStyle, MotionProject } from './types'
@@ -21,11 +22,12 @@ export const DEFAULT_CANVAS = { width: 960, height: 540, backgroundColor: '#1b1e
 
 export function createEmptyProject(options: { id?: string; name?: string } = {}): MotionProject {
   return {
-    schemaVersion: 1,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     id: options.id ?? crypto.randomUUID(),
     name: options.name ?? 'Untitled Project',
     canvas: { ...DEFAULT_CANVAS },
     elements: [],
+    animation: { durationMs: LIMITS.duration.defaultMs, tracks: [] },
   }
 }
 
@@ -136,9 +138,15 @@ function definedEntries(object: object): object {
 export function removeElementFromProject(project: MotionProject, id: string): Result<MotionProject> {
   if (!findElement(project, id)) return fail(`Element "${id}" not found`)
 
+  // An element's animation tracks point at it by id, so they go with it IN THE SAME STEP. Otherwise the
+  // project would briefly (or, after an undo, permanently) hold tracks for an element that is gone, and
+  // the schema refuses such a project. Tracks of other elements keep their identity.
   return ok(
     produce(project, (draft) => {
       draft.elements = draft.elements.filter((element) => element.id !== id)
+      if (draft.animation.tracks.some((track) => track.elementId === id)) {
+        draft.animation.tracks = draft.animation.tracks.filter((track) => track.elementId !== id)
+      }
     }),
   )
 }

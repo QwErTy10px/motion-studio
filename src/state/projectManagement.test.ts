@@ -4,11 +4,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from '../domain/elementFactory'
+import projectV1Text from '../domain/fixtures/projectV1.motion.json?raw'
+import { CURRENT_SCHEMA_VERSION } from '../domain/migrations'
 import { exportFileName, MAX_IMPORT_CHARACTERS, serializeProject } from '../domain/projectJson'
 import { addElementToProject, createEmptyProject } from '../domain/projectOperations'
 import type { MotionProject } from '../domain/types'
 import { createMemoryRepository, type MemoryRepository } from '../persistence/memoryRepository'
 import { controllable, type Controllable } from '../testing/controllableRepository'
+import { animatedProject } from '../testing/animatedProject'
 import { unwrap } from '../testing/unwrap'
 import { createProjectManagement, type ProjectManagement } from './projectManagement'
 import { DEFAULT_DEBOUNCE_MS, createProjectPersistence, type ProjectPersistence } from './projectPersistence'
@@ -622,8 +625,8 @@ describe('exporting', () => {
     const { fileName, json } = unwrap(h.session.commands.exportProject())
     expect(fileName).toBe('My- pitch.motion.json')
     const data = JSON.parse(json) as Record<string, unknown>
-    expect(Object.keys(data).sort()).toEqual(['canvas', 'elements', 'id', 'name', 'schemaVersion'])
-    expect(data.schemaVersion).toBe(1)
+    expect(Object.keys(data).sort()).toEqual(['animation', 'canvas', 'elements', 'id', 'name', 'schemaVersion'])
+    expect(data.schemaVersion).toBe(CURRENT_SCHEMA_VERSION)
     expect(json).not.toMatch(/revision|updatedAt|selectedElementId|past|future/)
   })
 
@@ -656,5 +659,150 @@ describe('exporting', () => {
     expect(exportFileName('CON')).toBe('_CON.motion.json')
     expect(exportFileName('x'.repeat(200)).length).toBeLessThanOrEqual(80 + '.motion.json'.length)
     expect(exportFileName('Café ünïcode')).toBe('Café ünïcode.motion.json')
+  })
+})
+
+describe('older and animated projects', () => {
+  const v1Id = () => (JSON.parse(projectV1Text) as { id: string }).id
+  const v1Record = () => ({ id: v1Id(), name: 'Saved by the previous version', updatedAt: 9000, revision: 2, project: JSON.parse(projectV1Text) as unknown })
+
+  it('a saved version 1 project opens as version 2 at startup, and is rewritten as version 2 only when saved', async () => {
+    const h = await setup([], async (memory) => {
+      memory.seed(v1Id(), v1Record())
+      await memory.setLastOpenedId(v1Id())
+    })
+    expect(h.project()).toMatchObject({ id: v1Id(), schemaVersion: 2, animation: { durationMs: 5000, tracks: [] } })
+    expect(h.project().elements.map((e) => e.scale)).toEqual([1, 1])
+    expect(h.status().status).toBe('saved')
+    // Opening it did not touch the stored record...
+    expect((h.memory.peek(v1Id()) as { project: { schemaVersion: number } }).project.schemaVersion).toBe(1)
+    // ...the first real edit does, and it is written as version 2 on top of the same revision.
+    move(h, firstId(h), 123)
+    await tick(DEFAULT_DEBOUNCE_MS + 10)
+    expect(h.memory.peek(v1Id())).toMatchObject({ revision: 3, project: { schemaVersion: 2 } })
+  })
+
+  it('opening a version 1 project from the list works like opening any other', async () => {
+    const h = await setup([withElements('a', 1)], (memory) => memory.seed(v1Id(), v1Record()))
+    expect((await h.manage.open(v1Id())).ok).toBe(true)
+    expect(h.project().id).toBe(v1Id())
+    expect(h.project().schemaVersion).toBe(2)
+  })
+
+  it('importing a real version 1 file works: new project id, same element ids, default scale, empty animation', async () => {
+    const h = await setup([withElements('a', 1)])
+    const result = await h.manage.importJson(projectV1Text)
+    expect(result.ok).toBe(true)
+    expect(h.project().id).not.toBe(v1Id())
+    expect(h.project().schemaVersion).toBe(2)
+    expect(h.project().elements.map((e) => e.id)).toEqual((JSON.parse(projectV1Text) as { elements: { id: string }[] }).elements.map((e) => e.id))
+    expect(h.project().elements.map((e) => e.scale)).toEqual([1, 1])
+    expect(h.project().animation.tracks).toEqual([])
+  })
+
+  it('an animated project imports with its tracks intact, and survives export then import', async () => {
+    const original = animatedProject()
+    const h = await setup([withElements('x', 1)])
+    expect((await h.manage.importJson(serializeProject(original))).ok).toBe(true)
+    expect({ ...h.project(), id: original.id }).toEqual(original)
+    const exported = unwrap(h.session.commands.exportProject()).json
+    expect((await h.manage.importJson(exported)).ok).toBe(true)
+    expect({ ...h.project(), id: original.id }).toEqual(original)
+  })
+
+  it('a file whose animation points at a missing element is refused, and nothing changes', async () => {
+    const h = await setup([withElements('a', 1)])
+    const before = h.project()
+    const broken = JSON.parse(serializeProject(animatedProject())) as { animation: { tracks: { elementId: string }[] } }
+    broken.animation.tracks[1]!.elementId = 'ghost'
+    const result = await h.manage.importJson(JSON.stringify(broken))
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Track refers to an element that does not exist/) })
+    expect(h.project()).toBe(before)
+    expect(await h.ids()).toEqual(['a'])
+  })
+
+  it('duplicating an animated project copies its animation, and the copy is a separate project', async () => {
+    const animated = animatedProject()
+    const h = await setup([withElements('a', 1), animated])
+    expect((await h.manage.duplicate(animated.id)).ok).toBe(true)
+    const copyId = (await h.ids()).find((id) => id !== 'a' && id !== animated.id)!
+    const copy = (await h.stored(copyId))!
+    expect(copy.animation).toEqual(animated.animation)
+    expect(copy.elements).toEqual(animated.elements)
+    expect(copy.id).not.toBe(animated.id)
+  })
+
+  it('an animated project is saved with its animation and comes back whole', async () => {
+    const animated = animatedProject()
+    const h = await setup([animated])
+    move(h, 'a', 55)
+    await tick(DEFAULT_DEBOUNCE_MS + 10)
+    const stored = (await h.stored(animated.id))!
+    expect(stored.animation).toEqual(animated.animation)
+    expect(stored.elements[0]!.x).toBe(55)
+  })
+
+  describe('legacy element ids', () => {
+    const ODD_IDS = ['my element / 1', 'a-very-long-descriptive-element-name-that-goes-on-and-on-and-on-forever', '图层 1 😀']
+    const oddV1 = () => {
+      const project = JSON.parse(projectV1Text) as { elements: Record<string, unknown>[] } & Record<string, unknown>
+      const template = project.elements[0]!
+      project.elements = ODD_IDS.map((id, index) => ({ ...template, id, name: `Layer ${index} 图层 😀` }))
+      return project
+    }
+    const idsOf = (project: MotionProject) => project.elements.map((element) => element.id)
+
+    it('a stored version 1 project with such ids opens, with valid ids and the same names and order; it is rewritten only when saved', async () => {
+      const raw = { id: v1Id(), name: 'Odd ids', updatedAt: 9000, revision: 2, project: oddV1() }
+      const h = await setup([], async (memory) => {
+        memory.seed(v1Id(), raw)
+        await memory.setLastOpenedId(v1Id())
+      })
+      expect(h.status().status).toBe('saved')
+      expect(h.project().elements.map((e) => e.name)).toEqual([0, 1, 2].map((i) => `Layer ${i} 图层 😀`))
+      expect(idsOf(h.project()).every((id) => /^[A-Za-z0-9._:-]{1,48}$/.test(id))).toBe(true)
+      expect(h.memory.peek(v1Id())).toEqual(raw) // opening did not touch the stored record
+      const openedIds = idsOf(h.project())
+      move(h, firstId(h), 321)
+      await tick(DEFAULT_DEBOUNCE_MS + 10)
+      expect(idsOf((await h.stored(v1Id()))!)).toEqual(openedIds) // saved with the replaced ids
+    })
+
+    it('importing a version 1 file with such ids works, keeps names and text, and the export imports back to an equal project', async () => {
+      const h = await setup([withElements('a', 1)])
+      const result = await h.manage.importJson(JSON.stringify(oddV1()))
+      expect(result.ok).toBe(true)
+      expect(idsOf(h.project()).every((id) => /^[A-Za-z0-9._:-]{1,48}$/.test(id))).toBe(true)
+      expect(new Set(idsOf(h.project())).size).toBe(3)
+      expect(h.project().elements.map((e) => e.name)).toEqual([0, 1, 2].map((i) => `Layer ${i} 图层 😀`))
+      const exported = unwrap(h.session.commands.exportProject()).json
+      expect((await h.manage.importJson(exported)).ok).toBe(true)
+      expect(idsOf(h.project())).toEqual(idsOf(JSON.parse(exported) as MotionProject))
+    })
+
+    it('a version 2 file with an id that is not allowed is refused with a message that says why, and nothing changes', async () => {
+      const h = await setup([withElements('a', 1)])
+      const before = h.project()
+      const file = JSON.parse(serializeProject(animatedProject())) as { elements: { id: string }[] }
+      file.elements[0]!.id = 'not allowed / here'
+      expect(await h.manage.importJson(JSON.stringify(file))).toMatchObject({ ok: false, error: expect.stringMatching(/^elements\[0\]\.id: An id may contain only letters, digits/) })
+      expect(h.project()).toBe(before)
+      expect(await h.ids()).toEqual(['a'])
+    })
+
+    it('KNOWN LIMITATION: a file whose project id is longer than 128 characters is refused (the import would replace that id anyway)', async () => {
+      const h = await setup([withElements('a', 1)])
+      const file = { ...JSON.parse(projectV1Text), id: 'long-'.repeat(40) } as Record<string, unknown>
+      expect(await h.manage.importJson(JSON.stringify(file))).toMatchObject({ ok: false, error: 'id: A project id must be at most 128 characters' })
+      expect(await h.ids()).toEqual(['a'])
+    })
+  })
+
+  it('deleting an element and saving stores the project without its tracks', async () => {
+    const animated = animatedProject()
+    const h = await setup([animated])
+    unwrap(h.session.commands.deleteElement('a'))
+    await tick(DEFAULT_DEBOUNCE_MS + 10)
+    expect((await h.stored(animated.id))!.animation.tracks.map((t) => t.id)).toEqual(['t-b-opacity'])
   })
 })

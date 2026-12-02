@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import dataModelDoc from '../../docs/DATA_MODEL.md?raw'
 import { CURRENT_SCHEMA_VERSION } from './migrations'
+import { MAX_IMPORT_CHARACTERS } from './projectJson'
 import { LIMITS, motionProjectSchema } from './schema'
 
 const exampleJson = (() => {
@@ -31,13 +32,25 @@ describe('docs/DATA_MODEL.md', () => {
     expect(dataModelDoc).toContain(`${LIMITS.fontWeight.min} – ${LIMITS.fontWeight.max}`)
   })
 
+  it('states the animation limits', () => {
+    const spaced = (n: number) => n.toLocaleString('en-US').replaceAll(',', ' ')
+    expect(dataModelDoc).toContain(`${LIMITS.scale.min} – ${LIMITS.scale.max}`)
+    expect(dataModelDoc).toContain(`${LIMITS.duration.min} – ${spaced(LIMITS.duration.max)}`)
+    expect(dataModelDoc).toContain(`A new project: ${spaced(LIMITS.duration.defaultMs)}`)
+    expect(dataModelDoc).toContain(`at most ${spaced(LIMITS.keyframes.maxPerTrack)}`)
+    expect(dataModelDoc).toContain(`At most **${spaced(LIMITS.keyframes.maxPerProject)} keyframes in the whole project**`)
+    expect(dataModelDoc).toContain(`1 – ${LIMITS.id.maxLength} characters`)
+    expect(dataModelDoc).toContain(`1 – ${LIMITS.id.projectMaxLength} characters`)
+    expect(dataModelDoc).toContain(`must be at most ${spaced(MAX_IMPORT_CHARACTERS)} characters`)
+  })
+
   it('states the name and text length limits', () => {
     expect(dataModelDoc).toContain(`1 – ${LIMITS.name.maxLength} characters`)
     expect(dataModelDoc).toContain(`0 – ${LIMITS.text.maxLength} characters`)
   })
 
   it('states the schema version the code writes', () => {
-    // The doc says `schemaVersion` is the literal `1`; keep it true when the version is bumped.
+    // The doc says `schemaVersion` is the literal `2`; keep it true when the version is bumped.
     expect(dataModelDoc).toContain(`schemaVersion\` is the literal \`${CURRENT_SCHEMA_VERSION}\``)
   })
 })

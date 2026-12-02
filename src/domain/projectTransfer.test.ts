@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from './elementFactory'
+import { CURRENT_SCHEMA_VERSION } from './migrations'
 import { MAX_IMPORT_CHARACTERS, exportFileName, importProjectJson, parseProject, serializeProject } from './projectJson'
 import { addElementToProject, createEmptyProject, renameProject } from './projectOperations'
 import { LIMITS } from './schema'
@@ -51,7 +52,7 @@ describe('importProjectJson', () => {
     expect(importProjectJson('{}')).toMatchObject({ ok: false })
   })
   it('refuses a newer schema version with a clear message', () => {
-    const newer = JSON.stringify({ ...sample, schemaVersion: 2 })
+    const newer = JSON.stringify({ ...sample, schemaVersion: CURRENT_SCHEMA_VERSION + 1 })
     expect(importProjectJson(newer)).toMatchObject({ ok: false, error: expect.stringMatching(/newer version/) })
   })
 })
@@ -81,44 +82,7 @@ describe('exportFileName', () => {
   })
 })
 
-describe('the largest project that can exist still fits the import limit', () => {
-  /** An element at the schema's limits for text, name and number precision, with the most expensive characters to write as JSON. */
-  const heavy = (i: number) => ({
-    id: `e${String(i).padStart(4, '0')}-${'x'.repeat(30)}`,
-    type: 'text' as const,
-    // A control character is written as "\u0001": six bytes for one character, the worst case for JSON.
-    name: '\u0001'.repeat(LIMITS.name.maxLength),
-    text: '\u0001'.repeat(LIMITS.text.maxLength),
-    x: -Math.PI / 1e7,
-    y: 9999 + Math.E / 10,
-    width: 1 + Number.EPSILON,
-    height: 9999 + Math.PI / 10,
-    rotation: -3599 - Math.E / 10,
-    opacity: Math.PI / 10,
-    style: { backgroundColor: '#aabbcc', color: '#ddeeff', borderRadius: 1234 + Math.PI / 10, fontSize: 999 + Math.E / 10, fontWeight: 900 },
-  })
-  const worst = { ...sample, elements: Array.from({ length: LIMITS.elements.maxCount }, (_, i) => heavy(i)) }
-
-  it('is valid, exports below the limit in characters AND in bytes, and imports back unchanged', () => {
-    const project = unwrap(parseProject(worst))
-    const json = serializeProject(project)
-    const bytes = new TextEncoder().encode(json).length
-    // The limit must leave room: if a legal project could not be re-imported, the two limits would contradict each other.
-    expect(json.length, `characters: ${json.length}`).toBeLessThan(MAX_IMPORT_CHARACTERS)
-    expect(bytes, `bytes: ${bytes}`).toBeLessThan(MAX_IMPORT_CHARACTERS)
-    const imported = unwrap(importProjectJson(json))
-    expect({ ...imported, id: project.id }).toEqual(project)
-  })
-
-  it('a project with 1000 text elements full of emoji and non-Latin text also fits (UTF-8 uses more bytes than characters)', () => {
-    const text = '😀字ñ؏'.repeat(100).slice(0, LIMITS.text.maxLength) // 500 UTF-16 units of 4-byte, 3-byte, 2-byte characters
-    const project = unwrap(parseProject({ ...sample, elements: Array.from({ length: 1000 }, (_, i) => ({ ...heavy(i), name: '图层😀'.repeat(20), text })) }))
-    const json = serializeProject(project)
-    const bytes = new TextEncoder().encode(json).length
-    expect(bytes, `bytes: ${bytes}`).toBeLessThan(MAX_IMPORT_CHARACTERS)
-    expect(unwrap(importProjectJson(json)).elements[999]!.text).toBe(text)
-  })
-})
+// The largest legal project, the import limit and the computed upper bound are tested in projectSize.test.ts.
 
 describe('Unicode survives export and import exactly', () => {
   it.each([

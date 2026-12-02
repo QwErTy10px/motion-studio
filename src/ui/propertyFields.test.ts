@@ -60,7 +60,7 @@ describe('field conversions', () => {
   })
 
   it('has exactly the six fields the panel needs, with unique keys', () => {
-    expect(PROPERTY_FIELDS.map((f) => f.key)).toEqual(['x', 'y', 'width', 'height', 'rotation', 'opacity'])
+    expect(PROPERTY_FIELDS.map((f) => f.key)).toEqual(['x', 'y', 'width', 'height', 'rotation', 'opacity', 'scale'])
   })
 })
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { unwrap } from '../testing/unwrap'
+import { CURRENT_SCHEMA_VERSION } from './migrations'
 import { createElement } from './elementFactory'
 import { addElementToProject, createEmptyProject } from './projectOperations'
 import { parseProject, parseProjectJson, serializeProject } from './projectJson'
@@ -54,7 +55,7 @@ describe('parseProject: rejecting untrusted data', () => {
   })
 
   it('rejects a project from a newer version of the app', () => {
-    const data = { ...asData(sampleProject()), schemaVersion: 2 }
+    const data = { ...asData(sampleProject()), schemaVersion: CURRENT_SCHEMA_VERSION + 1 }
     const result = parseProject(data)
     expect(!result.ok && result.error).toContain('newer version of Motion Studio')
   })
@@ -213,7 +214,7 @@ describe('parseProjectJson', () => {
 describe('serializeProject', () => {
   it('writes indented JSON a person can read', () => {
     const text = serializeProject(createEmptyProject({ id: 'p', name: 'N' }))
-    expect(text).toContain('\n  "schemaVersion": 1')
+    expect(text).toContain(`\n  "schemaVersion": ${CURRENT_SCHEMA_VERSION}`)
     expect(text.startsWith('{\n')).toBe(true)
   })
 

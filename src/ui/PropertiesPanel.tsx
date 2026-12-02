@@ -6,7 +6,7 @@
  *
  *   Element      name (and the type, shown for information)
  *   Content      text, or a button's label                       text, button
- *   Transform    X, Y, width, height, rotation, opacity          all
+ *   Transform    X, Y, width, height, rotation, opacity, scale   all
  *   Appearance   background colour, corner radius                all (a circle has no radius)
  *   Typography   text colour, font size, font weight             text, button
  *

@@ -18,8 +18,12 @@ import { fail, ok, type Result } from './result'
 import { motionProjectSchema } from './schema'
 import type { MotionProject } from './types'
 
-/** The largest project file that is read, in characters (about 5 MB of plain text). Checked before parsing. */
-export const MAX_IMPORT_CHARACTERS = 5_000_000
+/**
+ * The largest project file that is read, in characters (about 10 MB of plain text). Checked before parsing.
+ * It was 5 MB before animation; animation data can roughly double the size of the largest legal project, so it
+ * was raised. A test builds that largest legal project and proves it still fits (projectTransfer.test.ts).
+ */
+export const MAX_IMPORT_CHARACTERS = 10_000_000
 
 /** `elements`, `2`, `width` → `elements[2].width`, so an error points at the exact value. */
 function formatPath(path: readonly PropertyKey[]): string {

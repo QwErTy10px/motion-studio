@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import projectV1Text from '../domain/fixtures/projectV1.motion.json?raw'
 import { createEmptyProject, findElement } from '../domain/projectOperations'
 import type { ElementType } from '../domain/types'
+import { animatedProject } from '../testing/animatedProject'
 import { unwrap } from '../testing/unwrap'
 import { createEditorSession, type EditorSession } from './session'
 
@@ -167,5 +169,53 @@ describe('separation of project data and editor state', () => {
   it('selection never appears inside the project data', () => {
     unwrap(addElement('circle'))
     expect(JSON.stringify(project())).not.toContain('selected')
+  })
+})
+
+describe('animated projects (schema version 2)', () => {
+  beforeEach(() => {
+    session = createEditorSession({ initialProject: animatedProject() })
+  })
+
+  it('deleting an element deletes its tracks in the SAME undo step, and Undo brings both back', () => {
+    const before = project()
+    unwrap(deleteElement('a'))
+    expect(project().elements.map((e) => e.id)).toEqual(['b'])
+    expect(project().animation.tracks.map((t) => t.id)).toEqual(['t-b-opacity'])
+    expect(session.stores.history.getState().past).toHaveLength(1)
+
+    unwrap(session.commands.undo())
+    expect(project()).toBe(before) // the snapshot restores the element AND its track together
+    expect(project().animation.tracks.map((t) => t.id)).toEqual(['t-a-x', 't-b-opacity'])
+
+    unwrap(session.commands.redo())
+    expect(project().animation.tracks.map((t) => t.id)).toEqual(['t-b-opacity'])
+  })
+
+  it('updateElement edits the base value only and never touches the animation', () => {
+    const animation = project().animation
+    unwrap(updateElement('a', { x: 5, scale: 2 }))
+    expect(findElement(project(), 'a')).toMatchObject({ x: 5, scale: 2 })
+    expect(project().animation).toBe(animation)
+    unwrap(session.commands.undo())
+    expect(findElement(project(), 'a')).toMatchObject({ scale: 1 })
+  })
+
+  it('loadProject upgrades a real version 1 project, and clears the history', () => {
+    unwrap(updateElement('a', { x: 5 }))
+    expect(session.stores.history.getState().past).toHaveLength(1)
+    unwrap(session.commands.loadProject(JSON.parse(projectV1Text)))
+    expect(project().schemaVersion).toBe(2)
+    expect(project().elements.every((e) => e.scale === 1)).toBe(true)
+    expect(project().animation).toEqual({ durationMs: 5000, tracks: [] })
+    expect(session.stores.history.getState().past).toHaveLength(0)
+  })
+
+  it('loadProject refuses an animation that points at a missing element, and changes nothing', () => {
+    const before = project()
+    const broken = JSON.parse(JSON.stringify(before)) as { animation: { tracks: { elementId: string }[] } }
+    broken.animation.tracks[0]!.elementId = 'ghost'
+    expect(session.commands.loadProject(broken)).toMatchObject({ ok: false, error: expect.stringMatching(/^animation\.tracks\[0\]\.elementId/) })
+    expect(project()).toBe(before)
   })
 })

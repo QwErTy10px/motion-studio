@@ -11,6 +11,7 @@
  * the `projects` store (`window.__puts`). It can also make them fail (`window.__failPuts`), which is
  * how a full disk is simulated without filling one.
  */
+import { readFileSync } from 'node:fs'
 import { addElement, canvasEl, readElement } from '../lib.mjs'
 
 export const title = 'Persistence: autosave, recovery, conflicts, failures'
@@ -440,6 +441,74 @@ export async function run({ open, openTab, check }) {
     check('editing continues and saves after "Load latest"', (await layerCount(tabA)) === 3)
     await tabB.close()
     await tabA.close()
+  }
+
+  // ── A project saved by the previous version of the app (schema version 1) ──
+  {
+    const page = await open()
+    await rawIdb(page, 'clear', 'projects')
+    const v1 = JSON.parse(readFileSync(new URL('../../../src/domain/fixtures/projectV1.motion.json', import.meta.url), 'utf8'))
+    const record = { id: v1.id, name: v1.name, updatedAt: Date.now(), revision: 4, project: v1 }
+    await rawIdb(page, 'put', 'projects', record)
+    await rawIdb(page, 'put', 'settings', v1.id, 'lastOpenedProjectId')
+    await page.reload()
+    await waitReady(page)
+    check('a project saved by the previous version opens, with all its elements', (await statusOf(page)) === 'saved' && (await layerCount(page)) === 2 && (await layerNames(page)).join() === 'Text 1,Rectangle 1')
+    check('it is not reported as unreadable', (await page.getByTestId('save-notice').count()) === 0)
+    const [rectangle] = v1.elements
+    const drawn = await readElement(page, rectangle.name)
+    check('the elements look exactly as they did (same position, size, rotation and opacity)', drawn.x === rectangle.x && drawn.y === rectangle.y && drawn.w === rectangle.width && drawn.h === rectangle.height && drawn.r === rectangle.rotation && drawn.opacity === rectangle.opacity)
+    check('opening it did not rewrite the stored record: still version 1, same revision', JSON.stringify(await rawIdb(page, 'getAll', 'projects')) === JSON.stringify([record]))
+    await addElement(page, 'circle')
+    await waitStatus(page, 'saved')
+    const [after] = await rawIdb(page, 'getAll', 'projects')
+    check('the first edit saves it as version 2: scale 1 on every element and an empty animation', after.project.schemaVersion === 2 && after.revision === 5 && after.project.elements.every((e) => e.scale === 1) && after.project.animation.tracks.length === 0 && after.project.animation.durationMs === 5000)
+    check('and the old ids and values are unchanged', v1.elements.every((old, i) => after.project.elements[i].id === old.id && after.project.elements[i].x === old.x && after.project.elements[i].opacity === old.opacity))
+    await page.close()
+  }
+
+  // ── Legacy ids: version 1 accepted any element id and any project id ──
+  {
+    const page = await open()
+    await rawIdb(page, 'clear', 'projects')
+    const v1 = JSON.parse(readFileSync(new URL('../../../src/domain/fixtures/projectV1.motion.json', import.meta.url), 'utf8'))
+    const oddIds = ['my element / 1', 'a-very-long-descriptive-element-name-that-goes-on-and-on-and-on-forever', '图层 1 😀']
+    const odd = { ...v1, elements: oddIds.map((id, index) => ({ ...v1.elements[0], id, name: `Layer ${index} 图层 😀 / "q"` })) }
+    const record = { id: v1.id, name: 'Odd ids', updatedAt: Date.now(), revision: 6, project: odd }
+    await rawIdb(page, 'put', 'projects', record)
+    await rawIdb(page, 'put', 'settings', v1.id, 'lastOpenedProjectId')
+    await page.reload()
+    await waitReady(page)
+    check('a version 1 project whose element ids version 2 refuses opens, with every layer and its Unicode name', (await statusOf(page)) === 'saved' && (await layerNames(page)).join('|') === [2, 1, 0].map((i) => `Layer ${i} 图层 😀 / "q"`).join('|'))
+    const shownIds = await page.locator('[data-element-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-element-id')))
+    check('its elements got valid, unique ids (letters, digits and . _ : - only, at most 48 characters)', shownIds.length === 3 && new Set(shownIds).size === 3 && shownIds.every((id) => /^[A-Za-z0-9._:-]{1,48}$/.test(id)), JSON.stringify(shownIds))
+    check('opening it did not rewrite the stored record: the original ids are still there', JSON.stringify(await rawIdb(page, 'getAll', 'projects')) === JSON.stringify([record]))
+    await addElement(page, 'circle')
+    await waitStatus(page, 'saved')
+    const [after] = await rawIdb(page, 'getAll', 'projects')
+    const savedIds = after.project.elements.map((e) => e.id)
+    check('the first edit saves it as version 2 with those replaced ids, in the same order', after.project.schemaVersion === 2 && savedIds.slice(0, 3).join() === shownIds.join() && new Set(savedIds).size === 4, JSON.stringify(savedIds))
+    await page.reload()
+    await waitReady(page)
+    const reloadedIds = await page.locator('[data-element-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-element-id')))
+    check('and after a reload the ids are the same (stable, nothing is generated again)', reloadedIds.length === 4 && shownIds.every((id) => reloadedIds.includes(id)))
+
+    // A legacy PROJECT id longer than 128 characters can no longer be opened. It must be reported, kept exactly, and never overwritten.
+    const longId = 'legacy-project-id-'.repeat(12) // 216 characters
+    const legacy = { id: longId, name: 'Legacy long id', updatedAt: Date.now() + 500000, revision: 9, project: { ...v1, id: longId } }
+    await rawIdb(page, 'put', 'projects', legacy)
+    await rawIdb(page, 'put', 'settings', longId, 'lastOpenedProjectId')
+    await page.reload()
+    await waitReady(page)
+    check('with such a record last opened, the editor still starts, on the newest project that can be read', (await statusOf(page)) === 'saved' && (await layerCount(page)) === 4)
+    check('and it says that one saved project could not be opened', ((await page.getByTestId('save-notice').innerText()) ?? '').includes('1 saved project could not be opened'))
+    await addElement(page, 'button')
+    await waitStatus(page, 'saved')
+    await page.reload()
+    await waitReady(page)
+    const records = await rawIdb(page, 'getAll', 'projects')
+    check('the legacy record is still in storage, byte for byte as it was, after editing, saving and reloading', JSON.stringify(records.find((r) => r.id === longId)) === JSON.stringify(legacy))
+    await page.close()
   }
 
   // ── Damaged and unreadable storage ────────────────────────────────────

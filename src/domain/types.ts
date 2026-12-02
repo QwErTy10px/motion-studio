@@ -21,11 +21,16 @@
  *
  * TRANSFORM ORDER AND ORIGIN
  *   Every element is drawn at left:0; top:0 and moved purely with transforms:
- *       transform: translate(x, y) rotate(rotation)      [future: ... scale(scale)]
+ *       transform: translate(x, y) rotate(rotation) scale(scale)
  *       transform-origin: 50% 50%                         (the element's centre)
- *   Transforms apply right-to-left on the element: it is first rotated/scaled
- *   about its own centre, then translated. The planned full order is
- *   translate → rotate → scale, which is also the order GSAP uses.
+ *   Transforms apply right-to-left on the element: it is first scaled and rotated
+ *   about its own centre, then translated. The order is translate → rotate → scale,
+ *   which is also the order GSAP uses.
+ *
+ * SCALE
+ *   `scale` is a multiplier where 1 means "original size" (0.5 = half, 2 = double). It is a
+ *   real element field (added in schema version 2) and can also be animated. It scales the
+ *   drawn element about its centre; `width` and `height` stay the unscaled size.
  *
  * OPACITY
  *   `opacity` is a number from 0 (invisible) to 1 (fully visible). The UI may
@@ -36,12 +41,40 @@
  *   index 0 is at the BACK, the last item is at the FRONT.
  *   (The layers panel lists them in reverse so the top layer is first.)
  *
- * FUTURE ANIMATION VALUES (not implemented in Phase 1, fixed now so data stays consistent)
- *   Time is stored in MILLISECONDS internally.
- *   `scale` is a multiplier where 1 means "original size" (0.5 = half, 2 = double).
+ * ANIMATION (schema version 2)
+ *   Time is stored in whole MILLISECONDS, measured from the start of the animation (0).
+ *   A project has ONE animation: a duration and a list of TRACKS. A track animates one
+ *   property of one element (found by the element's id, never by its name) through a list
+ *   of KEYFRAMES. A keyframe says "at this time, the property has this value".
+ *
+ *   Between two keyframes the value is worked out from the two values and the EASING of the
+ *   EARLIER keyframe: a keyframe's `easing` describes how the value travels FROM that keyframe
+ *   TO the next one. (This is how most animation tools do it.) The last keyframe's easing is
+ *   stored but has no next keyframe, so it is not used. Easings never overshoot, so a value
+ *   between two valid values is always valid. The calculation itself arrives in a later
+ *   checkpoint; the data model only stores the names.
+ *
+ *   While a property has a track, the track decides its value at every time and the element's
+ *   own stored value for that property (the "base value") is not used for drawing.
  */
 
 export type ElementType = 'text' | 'rectangle' | 'circle' | 'button'
+
+/** The element properties an animation track can change. Kept as a list so the schema and the UI share it. */
+export const ANIMATABLE_PROPERTIES = ['x', 'y', 'rotation', 'scale', 'opacity'] as const
+export type AnimatableProperty = (typeof ANIMATABLE_PROPERTIES)[number]
+
+/**
+ * How the value travels from a keyframe to the NEXT one. Only names are stored, so a later version
+ * can add more (for example a custom curve) without changing existing files.
+ *   linear     constant speed
+ *   easeIn     starts slowly, speeds up
+ *   easeOut    starts quickly, slows down
+ *   easeInOut  slow at both ends
+ *   hold       keeps this keyframe's value until the next keyframe, then jumps
+ */
+export const EASING_NAMES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold'] as const
+export type EasingName = (typeof EASING_NAMES)[number]
 
 /** Visual styling that is not part of the geometry. */
 export interface ElementStyle {
@@ -77,6 +110,8 @@ export interface CanvasElement {
   rotation: number
   /** 0 (invisible) to 1 (opaque). */
   opacity: number
+  /** Size multiplier around the centre; 1 is the original size. Added in schema version 2. */
+  scale: number
 
   /** Visible label. Present for `text` and `button`, absent otherwise. */
   text?: string
@@ -91,12 +126,43 @@ export interface CanvasSettings {
   backgroundColor: string
 }
 
+/** One point of an animation: at `time`, the property has `value`. */
+export interface Keyframe {
+  /** Unique within the project. */
+  id: string
+  /** Whole milliseconds from the start, 0 to the project's duration. */
+  time: number
+  /** In the property's own unit (px, degrees, a multiplier or 0 to 1). */
+  value: number
+  /** How the value travels from this keyframe to the next. */
+  easing: EasingName
+}
+
+/** All the keyframes of ONE property of ONE element. Never empty; strictly ascending by time. */
+export interface AnimationTrack {
+  /** Unique within the project. */
+  id: string
+  /** The `id` of the element this track animates. The element must exist. */
+  elementId: string
+  property: AnimatableProperty
+  /** At least one, ascending by `time`, no two at the same time. */
+  keyframes: Keyframe[]
+}
+
+export interface ProjectAnimation {
+  /** Length of the animation in whole milliseconds. */
+  durationMs: number
+  /** At most one track per element and property. */
+  tracks: AnimationTrack[]
+}
+
 export interface MotionProject {
   /** Lets us migrate saved projects when this shape changes. */
-  schemaVersion: 1
+  schemaVersion: 2
   id: string
   name: string
   canvas: CanvasSettings
   /** Back → front. See "STACKING ORDER" above. */
   elements: CanvasElement[]
+  animation: ProjectAnimation
 }

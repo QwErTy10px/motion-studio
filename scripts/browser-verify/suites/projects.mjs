@@ -279,7 +279,7 @@ export async function run({ open, openTab, check }) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('project-export').click()])
     check('the file is named after the project, with characters that are not allowed replaced', download.suggestedFilename() === 'My- pitch.motion.json', download.suggestedFilename())
     const exported = JSON.parse(readFileSync(await download.path(), 'utf8'))
-    check('the export is the project: schemaVersion, id, name, canvas and elements, nothing else', Object.keys(exported).sort().join() === 'canvas,elements,id,name,schemaVersion' && exported.schemaVersion === 1)
+    check('the export is the project: schemaVersion 2, id, name, canvas, elements and animation, nothing else', Object.keys(exported).sort().join() === 'animation,canvas,elements,id,name,schemaVersion' && exported.schemaVersion === 2 && exported.elements.every((e) => e.scale === 1))
     check('it contains the latest work even though autosave had not run', exported.elements.length === 2)
     check('it holds no storage metadata, history or selection', !JSON.stringify(exported).match(/revision|updatedAt|selected|undo|past|future/))
 
@@ -312,10 +312,11 @@ export async function run({ open, openTab, check }) {
       height: 40,
       rotation: 0,
       opacity: 1,
+      scale: 1,
       style: { backgroundColor: '#1b1e27', color: '#ffffff', borderRadius: 4, fontSize: 16, fontWeight: 400 },
       ...extra,
     })
-    const big = { schemaVersion: 1, id: 'big', name: 'Бig 项目 😀', canvas: { width: 960, height: 540, backgroundColor: '#1b1e27' }, elements: Array.from({ length: 1000 }, (_, i) => element(i)) }
+    const big = { schemaVersion: 2, id: 'big', name: 'Бig 项目 😀', canvas: { width: 960, height: 540, backgroundColor: '#1b1e27' }, elements: Array.from({ length: 1000 }, (_, i) => element(i)), animation: { durationMs: 5000, tracks: [] } }
     await openDialog(page)
     const started = Date.now()
     await page.getByTestId('project-import-file').setInputFiles({ name: 'big.motion.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(big, null, 2)) })
@@ -335,16 +336,70 @@ export async function run({ open, openTab, check }) {
     check('the file name keeps the non-Latin characters', download.suggestedFilename() === 'Бig 项目 😀.motion.json', download.suggestedFilename())
     await closeDialog(page)
 
-    // The worst case the schema allows is about 4.1 MB of JSON: it must be accepted, because it is a valid project.
-    const worstElement = (i) => element(i, { name: ''.repeat(100), text: ''.repeat(500), x: -Math.PI / 1e7, y: 9999 + Math.E / 10, width: 1 + Number.EPSILON, height: 9999 + Math.PI / 10, rotation: -3599 - Math.E / 10, opacity: Math.PI / 10, style: { backgroundColor: '#aabbcc', color: '#ddeeff', borderRadius: 1234 + Math.PI / 10, fontSize: 999 + Math.E / 10, fontWeight: 900 } })
-    const worst = Buffer.from(JSON.stringify({ ...big, id: 'worst', name: 'Worst case', elements: Array.from({ length: 1000 }, (_, i) => worstElement(i)) }, null, 2))
+    // The largest project we can build (the same shape as the unit test projectSize.test.ts, which also computes a proven
+    // upper bound): 1000 elements at every limit, a track for all 5 properties of every element sharing the 20 000
+    // keyframes, 48-character ids, the longest number forms, every name and text made of control characters (written as
+    // \u0001: 6 bytes each) and a 128-character project id. It is about 9.4 MB, and it must be accepted: it is a valid project.
+    const longId = (prefix) => prefix.padEnd(48, 'x')
+    const longestNumberIn = (min, max) => {
+      let best = min
+      const consider = (value) => {
+        if (value >= min && value <= max && JSON.stringify(value).length > JSON.stringify(best).length) best = value
+      }
+      consider(Number('-1.2345678901234567e-300')) // built from text: a literal with 17 digits trips the precision lint rule
+      consider(Number('1.2345678901234567e-300'))
+      for (let step = 1; step <= 4000; step++) consider(min + (max - min) * ((step * 0.6180339887498949) % 1))
+      return best
+    }
+    const heavyValues = { x: longestNumberIn(-10000, 10000), y: longestNumberIn(-10000, 10000), rotation: longestNumberIn(-3600, 3600), scale: longestNumberIn(0.01, 100), opacity: longestNumberIn(0, 1) }
+    const worstElement = (i) =>
+      element(i, {
+        id: longId(`e${String(i).padStart(4, '0')}-`),
+        name: '\u0001'.repeat(100),
+        text: '\u0001'.repeat(500),
+        x: heavyValues.x,
+        y: heavyValues.y,
+        width: longestNumberIn(1, 10000),
+        height: longestNumberIn(1, 10000),
+        rotation: heavyValues.rotation,
+        opacity: heavyValues.opacity,
+        scale: heavyValues.scale,
+        style: { backgroundColor: 'transparent', color: 'transparent', borderRadius: longestNumberIn(0, 10000), fontSize: longestNumberIn(1, 1000), fontWeight: 900 },
+      })
+    const worstElements = Array.from({ length: 1000 }, (_, i) => worstElement(i))
+    const worstTracks = worstElements.flatMap((el, e) =>
+      Object.keys(heavyValues).map((property, p) => ({
+        id: longId(`t${e}-${p}-`),
+        elementId: el.id,
+        property,
+        keyframes: Array.from({ length: 4 }, (_, k) => ({ id: longId(`k${e}-${p}-${k}-`), time: 599997 + k, value: heavyValues[property], easing: 'easeInOut' })),
+      })),
+    )
+    const worstProject = { ...big, id: '\u0001'.repeat(128), name: 'Worst case', canvas: { width: 960, height: 540, backgroundColor: 'transparent' }, elements: worstElements, animation: { durationMs: 600000, tracks: worstTracks } }
+    const worst = Buffer.from(JSON.stringify(worstProject, null, 2))
     await openDialog(page)
     await page.getByTestId('project-import-file').setInputFiles({ name: 'worst.motion.json', mimeType: 'application/json', buffer: worst })
     await dialogClosed(page)
-    await page.waitForFunction(() => document.querySelector('[data-testid="project-name"]')?.textContent === 'Worst case', null, { timeout: 30000 })
-    check(`the largest project the schema allows (${(worst.length / 1e6).toFixed(1)} MB, under the 5 MB limit) imports`, worst.length < 5_000_000 && (await layerCount(page)) === 1000)
+    await page.waitForFunction(() => document.querySelector('[data-testid="project-name"]')?.textContent === 'Worst case', null, { timeout: 60000 })
+    check(`the largest project we can build (${worst.length} bytes = ${(worst.length / 1e6).toFixed(2)} MB, under the 10 MB limit) imports`, worst.length < 10_000_000 && (await layerCount(page)) === 1000, `${worst.length} bytes`)
     await waitStatus(page, 'saved')
     check('and it is saved', (await storedProjects(page)).some((record) => record.name === 'Worst case'))
+    await page.reload()
+    await waitReady(page)
+    check('and is complete after a reload (1000 elements, same name), read back through the real database', (await layerCount(page)) === 1000 && (await projectName(page)) === 'Worst case')
+
+    // The limit itself, to the byte: a file of exactly 10 000 000 bytes is read; one byte more is refused without being read.
+    const edgeProject = JSON.stringify({ ...big, id: 'edge', name: 'Edge', elements: [], animation: { durationMs: 5000, tracks: [] } })
+    const padded = (bytes) => Buffer.concat([Buffer.from(edgeProject), Buffer.alloc(bytes - Buffer.byteLength(edgeProject), 32)]) // trailing spaces are valid JSON
+    await openDialog(page)
+    await page.getByTestId('project-import-file').setInputFiles({ name: 'edge.motion.json', mimeType: 'application/json', buffer: padded(10_000_000) })
+    await dialogClosed(page)
+    await page.waitForFunction(() => document.querySelector('[data-testid="project-name"]')?.textContent === 'Edge', null, { timeout: 60000 })
+    check('a file of exactly 10 000 000 bytes (the limit) is accepted', (await projectName(page)) === 'Edge')
+    await openDialog(page)
+    await page.getByTestId('project-import-file').setInputFiles({ name: 'over.motion.json', mimeType: 'application/json', buffer: padded(10_000_001) })
+    await page.waitForFunction(() => /too large/.test(document.querySelector('[data-testid="projects-notice"]')?.textContent ?? ''), null, { timeout: 30000 })
+    check('and one byte more is refused as too large (the limit is 10 MB), leaving the open project as it was', (await notice(page).innerText()).includes('The file is too large (the limit is 10 MB)') && (await projectName(page)) === 'Edge')
     await page.close()
   }
 
@@ -366,7 +421,7 @@ export async function run({ open, openTab, check }) {
       ['a project from a newer version', Buffer.from(JSON.stringify({ ...valid, schemaVersion: 7 })), /newer version/],
       ['a project with a broken element', Buffer.from(JSON.stringify({ ...valid, elements: [{ ...valid.elements[0], width: -4 }] })), /width|Width/i],
       ['duplicate element ids', Buffer.from(JSON.stringify({ ...valid, elements: [valid.elements[0], valid.elements[0]] })), /Duplicate element id/],
-      ['a file over the size limit', Buffer.alloc(5_200_000, 32), /too large/],
+      ['a file over the size limit', Buffer.alloc(10_200_000, 32), /too large \(the limit is 10 MB\)/],
     ]
     for (const [label, buffer, expected] of unreadable) {
       const previous = (await notice(page).count()) > 0 ? await notice(page).innerText() : null

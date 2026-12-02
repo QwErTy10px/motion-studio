@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "b7d1c9e2-5f0a-4c53-9d8e-2a6f4b1c7e90",
+  "name": "Untitled Project",
+  "canvas": { "width": 960, "height": 540, "backgroundColor": "#1b1e27" },
+  "elements": [
+    {
+      "id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+      "type": "rectangle",
+      "name": "Rectangle 1",
+      "x": 380,
+      "y": 210,
+      "width": 200,
+      "height": 120,
+      "rotation": 0,
+      "opacity": 1,
+      "style": { "backgroundColor": "#6366f1", "color": "#ffffff", "borderRadius": 8, "fontSize": 16, "fontWeight": 400 }
+    },
+    {
+      "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "type": "text",
+      "name": "Text 1",
+      "x": 404,
+      "y": 270,
+      "width": 200,
+      "height": 48,
+      "rotation": -15,
+      "opacity": 0.8,
+      "text": "Text",
+      "style": { "backgroundColor": "transparent", "color": "#ffffff", "borderRadius": 0, "fontSize": 32, "fontWeight": 600 }
+    }
+  ]
+}

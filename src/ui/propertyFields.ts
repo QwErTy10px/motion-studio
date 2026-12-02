@@ -15,7 +15,7 @@ import { elementHasText } from '../domain/projectValidation'
 import { fail, type Result } from '../domain/result'
 import type { CanvasElement, ElementStyle, ElementType } from '../domain/types'
 
-type ElementNumberKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'
+type ElementNumberKey = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity' | 'scale'
 type StyleNumberKey = 'borderRadius' | 'fontSize'
 
 export interface PropertyField {
@@ -59,6 +59,8 @@ export const PROPERTY_FIELDS: readonly PropertyField[] = [
     toStored: (v) => Math.round((v / 100) * 10_000) / 10_000,
     rejectionMessage: 'Opacity must be between 0 and 100%',
   },
+  // A multiplier, shown as it is stored: 1 is the original size. Three decimals, so 1.005 does not show as 1.01.
+  { key: 'scale', label: 'Scale', unit: '×', toDisplay: (v) => formatNumber(v, 3), toStored: (v) => v },
 ]
 
 /** Number fields stored in the element's style. They sit in the Appearance and Typography sections. */

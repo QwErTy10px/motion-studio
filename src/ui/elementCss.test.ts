@@ -7,18 +7,23 @@ const project = createEmptyProject({ id: 'p' })
 const make = (type: Parameters<typeof createElement>[1]) => createElement(project, type, `id-${type}`)
 
 describe('elementCss', () => {
-  it('positions with translate then rotate, around the centre, from left:0 / top:0', () => {
+  it('positions with translate, then rotate, then scale, around the centre, from left:0 / top:0', () => {
     const element = { ...make('rectangle'), x: 40, y: 25, rotation: 30 }
     const css = elementCss(element)
     expect(css.left).toBe(0)
     expect(css.top).toBe(0)
-    expect(css.transform).toBe('translate(40px, 25px) rotate(30deg)')
+    expect(css.transform).toBe('translate(40px, 25px) rotate(30deg) scale(1)')
     expect(css.transformOrigin).toBe('50% 50%')
   })
 
   it('handles negative and fractional positions and rotation', () => {
     const css = elementCss({ ...make('rectangle'), x: -12.5, y: 0.25, rotation: -45 })
-    expect(css.transform).toBe('translate(-12.5px, 0.25px) rotate(-45deg)')
+    expect(css.transform).toBe('translate(-12.5px, 0.25px) rotate(-45deg) scale(1)')
+  })
+
+  it('applies the element scale last, so it grows or shrinks the element about its centre', () => {
+    expect(elementCss({ ...make('rectangle'), x: 10, y: 20, rotation: 90, scale: 1.5 }).transform).toBe('translate(10px, 20px) rotate(90deg) scale(1.5)')
+    expect(elementCss({ ...make('rectangle'), scale: 0.01 }).transform).toContain('scale(0.01)')
   })
 
   it('copies size, opacity and style from the element', () => {

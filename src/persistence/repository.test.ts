@@ -6,9 +6,12 @@
 import 'fake-indexeddb/auto'
 import { openDB } from 'idb'
 import { beforeEach, describe, expect, it } from 'vitest'
+import projectV1Text from '../domain/fixtures/projectV1.motion.json?raw'
 import { createElement } from '../domain/elementFactory'
+import { isValidId } from '../domain/ids'
 import { addElementToProject, createEmptyProject } from '../domain/projectOperations'
 import type { MotionProject } from '../domain/types'
+import { animatedProject } from '../testing/animatedProject'
 import { unwrap } from '../testing/unwrap'
 import { createIndexedDbRepository } from './indexedDbRepository'
 import { createMemoryRepository } from './memoryRepository'
@@ -211,6 +214,157 @@ describe.each(factories)('%s repository', (_name, create) => {
       expect(byId.good?.name).toBe('Project good')
       expect(byId.bad?.damaged).toEqual(expect.any(String))
       expect(byId.bad?.name).toBe('Old name')
+    })
+  })
+
+  describe('records written by the previous version of the app (schema version 1)', () => {
+    const v1Project = () => JSON.parse(projectV1Text) as Record<string, unknown> & { id: string; name: string; elements: Record<string, unknown>[] }
+    const v1Record = (project: unknown = v1Project()) => ({ id: v1Project().id, name: 'Old project', updatedAt: 1234, revision: 3, project })
+
+    it('loads as a version 2 project with the same ids, default scale and an empty animation', async () => {
+      await h.seed(v1Project().id, v1Record())
+      const outcome = await h.repository.load(v1Project().id)
+      expect(outcome.status).toBe('loaded')
+      if (outcome.status !== 'loaded') return
+      expect(outcome.stored.revision).toBe(3)
+      expect(outcome.stored.updatedAt).toBe(1234)
+      expect(outcome.stored.project.schemaVersion).toBe(2)
+      expect(outcome.stored.project.elements.map((e) => e.id)).toEqual(v1Project().elements.map((e) => e.id))
+      expect(outcome.stored.project.elements.map((e) => e.scale)).toEqual([1, 1])
+      expect(outcome.stored.project.animation).toEqual({ durationMs: 5000, tracks: [] })
+    })
+
+    it('does not rewrite the stored record just by reading or listing it', async () => {
+      await h.seed(v1Project().id, v1Record())
+      const before = await h.raw(v1Project().id)
+      await h.repository.load(v1Project().id)
+      await h.repository.list()
+      expect(await h.raw(v1Project().id)).toEqual(before)
+      expect((before as { project: { schemaVersion: number } }).project.schemaVersion).toBe(1)
+    })
+
+    it('is listed as an ordinary project, not as damaged', async () => {
+      await h.seed(v1Project().id, v1Record())
+      const listing = await h.repository.list()
+      expect(listing.status === 'listed' && listing.projects[0]).toMatchObject({ id: v1Project().id, name: 'Untitled Project', damaged: null })
+    })
+
+    it('is stored as version 2 by the next save (and only then), with the revision moved on', async () => {
+      await h.seed(v1Project().id, v1Record())
+      const outcome = await h.repository.load(v1Project().id)
+      if (outcome.status !== 'loaded') throw new Error('expected loaded')
+      const saved = await h.repository.save(outcome.stored.project, outcome.stored.revision)
+      expect(saved.status).toBe('saved')
+      expect(await h.raw(v1Project().id)).toMatchObject({ revision: 4, project: { schemaVersion: 2, animation: { durationMs: 5000, tracks: [] } } })
+    })
+
+    it('a version 1 record with a broken element is still damaged, and is left exactly as it was', async () => {
+      const broken = v1Project()
+      broken.elements[0]!.width = -5
+      await h.seed(v1Project().id, v1Record(broken))
+      const before = await h.raw(v1Project().id)
+      const outcome = await h.repository.load(v1Project().id)
+      expect(outcome.status).toBe('damaged')
+      if (outcome.status === 'damaged') expect(outcome.reason).toMatch(/width/)
+      expect(await h.raw(v1Project().id)).toEqual(before)
+    })
+
+    it('a damaged version 2 animation (a track for a missing element) is damaged too, never repaired', async () => {
+      const project = { ...projectWithElements('v2', 1), animation: { durationMs: 5000, tracks: [{ id: 't', elementId: 'ghost', property: 'x', keyframes: [{ id: 'k', time: 0, value: 1, easing: 'linear' }] }] } }
+      await h.seed('v2', { id: 'v2', name: 'x', updatedAt: 1, revision: 1, project })
+      const before = await h.raw('v2')
+      const outcome = await h.repository.load('v2')
+      expect(outcome.status).toBe('damaged')
+      if (outcome.status === 'damaged') expect(outcome.reason).toMatch(/element that does not exist/)
+      expect(await h.raw('v2')).toEqual(before)
+    })
+
+    it('an animated project round-trips through storage unchanged', async () => {
+      const project = animatedProject()
+      expect((await h.repository.save(project, null)).status).toBe('saved')
+      const outcome = await h.repository.load(project.id)
+      expect(outcome.status === 'loaded' && outcome.stored.project).toEqual(project)
+    })
+
+    describe('legacy ids (version 1 accepted any id)', () => {
+      const ODD_IDS = ['my element / 1', 'a-very-long-descriptive-element-name-that-goes-on-and-on-and-on-forever', '图层 1 😀']
+      const oddProject = () => {
+        const project = v1Project()
+        const template = project.elements[0]!
+        project.elements = ODD_IDS.map((id, index) => ({ ...template, id, name: `名前 ${index} 😀 / "quoted"` }))
+        return project
+      }
+      const key = () => v1Project().id
+
+      it('element ids that version 2 refuses are replaced when the record is read: valid, unique, and everything else exactly as stored', async () => {
+        await h.seed(key(), v1Record(oddProject()))
+        const outcome = await h.repository.load(key())
+        expect(outcome.status).toBe('loaded')
+        if (outcome.status !== 'loaded') return
+        const elements = outcome.stored.project.elements
+        expect(elements).toHaveLength(3)
+        for (const element of elements) expect(isValidId(element.id), element.id).toBe(true)
+        expect(new Set(elements.map((element) => element.id)).size).toBe(3)
+        expect(elements.map((element) => element.name)).toEqual(ODD_IDS.map((_, index) => `名前 ${index} 😀 / "quoted"`)) // order and Unicode names untouched
+        expect(outcome.stored.project.id).toBe(key()) // the project id, which is the storage key, is never changed
+      })
+
+      it('reading twice gives the same ids (deterministic), and the stored record is not rewritten by reading or listing', async () => {
+        await h.seed(key(), v1Record(oddProject()))
+        const before = await h.raw(key())
+        const first = await h.repository.load(key())
+        const second = await h.repository.load(key())
+        await h.repository.list()
+        expect(first.status === 'loaded' && second.status === 'loaded' && first.stored.project.elements.map((e) => e.id)).toEqual(second.status === 'loaded' ? second.stored.project.elements.map((e) => e.id) : [])
+        expect(await h.raw(key())).toEqual(before)
+        expect((before as { project: { elements: { id: string }[] } }).project.elements.map((e) => e.id)).toEqual(ODD_IDS)
+      })
+
+      it('the next save stores the replaced ids as version 2, and from then on they are read back unchanged', async () => {
+        await h.seed(key(), v1Record(oddProject()))
+        const outcome = await h.repository.load(key())
+        if (outcome.status !== 'loaded') throw new Error('expected loaded')
+        const migratedIds = outcome.stored.project.elements.map((e) => e.id)
+        expect((await h.repository.save(outcome.stored.project, outcome.stored.revision)).status).toBe('saved')
+        const stored = (await h.raw(key())) as { project: { schemaVersion: number; elements: { id: string }[] } }
+        expect(stored.project.schemaVersion).toBe(2)
+        expect(stored.project.elements.map((e) => e.id)).toEqual(migratedIds)
+        const again = await h.repository.load(key())
+        expect(again.status === 'loaded' && again.stored.project.elements.map((e) => e.id)).toEqual(migratedIds)
+      })
+
+      it('a project id of the full 128 characters, made of any characters, is a normal record key', async () => {
+        const id = '项目 / "x" '.repeat(20).slice(0, 128)
+        expect(id).toHaveLength(128)
+        const project = { ...projectWithElements('p', 1), id } // (a short name: the default name would include the id and be too long)
+        expect((await h.repository.save(project, null)).status).toBe('saved')
+        const outcome = await h.repository.load(id)
+        expect(outcome.status === 'loaded' && outcome.stored.project.id).toBe(id)
+        const listing = await h.repository.list()
+        expect(listing.status === 'listed' && listing.projects.map((p) => p.id)).toContain(id)
+      })
+
+      it('KNOWN LIMITATION: a legacy record whose project id is longer than 128 characters cannot be opened, but it is listed, kept exactly as stored, and never overwritten', async () => {
+        const id = 'legacy-'.repeat(30) // 210 characters: version 1 accepted it, version 2 does not
+        const legacy = { ...v1Project(), id }
+        await h.seed(id, { id, name: 'Legacy long id', updatedAt: 777, revision: 4, project: legacy })
+        const before = await h.raw(id)
+        const outcome = await h.repository.load(id)
+        expect(outcome.status).toBe('damaged')
+        if (outcome.status === 'damaged') expect(outcome.reason).toMatch(/A project id must be at most 128 characters/)
+        const listing = await h.repository.list()
+        expect(listing.status === 'listed' && listing.projects.find((p) => p.id === id)).toMatchObject({ name: 'Legacy long id', damaged: expect.any(String) })
+        // Creating over it, or saving with a revision that is not the stored one, is a conflict and writes nothing.
+        // (A save that carries the EXACT stored revision would be accepted by the repository, which compares revisions
+        // and does not re-read the stored project: ROADMAP TD-36. The app cannot make that call, because it only ever
+        // holds the revision of a record it opened, and this one cannot be opened.)
+        const attempt = { ...projectWithElements('x', 1), id }
+        expect((await h.repository.save(attempt, null)).status).toBe('conflict')
+        expect((await h.repository.save(attempt, 99)).status).toBe('conflict')
+        expect(await h.raw(id)).toEqual(before)
+        // The raw record can still be read (so it can be downloaded as a backup), and only a deliberate delete removes it.
+        expect(await h.repository.readRaw(id)).toMatchObject({ status: 'found' })
+      })
     })
   })
 

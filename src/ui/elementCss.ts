@@ -5,7 +5,7 @@
  *
  * It applies the data conventions from `src/domain/types.ts`:
  *   - the element is placed at left:0 / top:0 and moved ONLY with a transform,
- *   - transform = translate(x, y) rotate(rotation), around the element's centre.
+ *   - transform = translate(x, y) rotate(rotation) scale(scale), around the element's centre.
  * Keeping position in the transform (not `left`/`top`) is what react-moveable
  * expects in Checkpoint 3, so the data model and the overlay agree.
  */
@@ -22,7 +22,7 @@ export function elementCss(element: CanvasElement): CSSProperties {
     top: 0,
     width: element.width,
     height: element.height,
-    transform: `translate(${element.x}px, ${element.y}px) rotate(${element.rotation}deg)`,
+    transform: `translate(${element.x}px, ${element.y}px) rotate(${element.rotation}deg) scale(${element.scale})`,
     transformOrigin: '50% 50%',
     opacity: element.opacity,
 

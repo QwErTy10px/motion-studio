@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave), Checkpoint 5 (several projects, and JSON import and export) and Checkpoint 6 (accessibility review, final verification). Phase 1 and Phase 1.5 are complete; Phase 2 (animation) has not been started, so everything about animation in this document is a plan, not code.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave), Checkpoint 5 (several projects, and JSON import and export) and Checkpoint 6 (accessibility review, final verification). Phase 1 and Phase 1.5 are complete. Phase 2 (animation) is under way: **Checkpoint 1, the animation data model (schema version 2, the migration from version 1 and the pure operations on tracks and keyframes), is built and approved**. The engine, playback and timeline are not: everything about them in this document is a plan, not code.
 
 ## 1. Layers at a glance
 
@@ -29,14 +29,16 @@ A fourth layer, `src/persistence/`, saves projects to the browser's IndexedDB (C
 
 | File | Responsibility |
 |---|---|
-| `types.ts` | TypeScript types: `ElementType`, `ElementStyle`, `CanvasElement`, `CanvasSettings`, `MotionProject`. Header comment is the **data conventions** source of truth. |
-| `schema.ts` | Zod schemas (`canvasElementSchema`, `motionProjectSchema`, `elementPatchSchema`), the `LIMITS` table, and `firstErrorMessage`. The element and project schemas also apply the cross-field rules from `projectValidation.ts` and trim names. |
-| `projectValidation.ts` | Rules that compare fields and so do not fit in a single-field schema: unique element ids, and `text` only on text and button elements. Plain functions with no Zod, wired into `schema.ts`. |
-| `migrations.ts` | `CURRENT_SCHEMA_VERSION`, the (empty) `MIGRATIONS` registry and `migrateProject`: upgrades old saved data one version at a time, refuses data from a newer app. |
+| `types.ts` | TypeScript types: `ElementType`, `ElementStyle`, `CanvasElement`, `CanvasSettings`, `MotionProject`, and the animation types `AnimationTrack`, `Keyframe`, `ProjectAnimation`, `AnimatableProperty`, `EasingName` (with the lists `ANIMATABLE_PROPERTIES` and `EASING_NAMES`). Header comment is the **data conventions** source of truth, including what an easing means. |
+| `schema.ts` | Zod schemas (`canvasElementSchema`, `motionProjectSchema`, `elementPatchSchema`, and the animation schemas `keyframeSchema`, `animationTrackSchema`, `projectAnimationSchema`), the `LIMITS` table (including scale, duration, keyframe counts and id length), and `firstErrorMessage`. The element and project schemas also apply the cross-field rules from `projectValidation.ts` and trim names. |
+| `projectValidation.ts` | Rules that compare fields and so do not fit in a single-field schema: unique element ids, `text` only on text and button elements, and the animation rules (tracks point at real elements, unique track and keyframe ids, one track per element and property, strict time order, nothing past the end). Plain functions with no Zod, wired into `schema.ts`. |
+| `migrations.ts` | `CURRENT_SCHEMA_VERSION` (2), the `MIGRATIONS` registry (one step, 1 to 2: adds `scale: 1` and an empty animation) and `migrateProject`: upgrades old saved data one version at a time, refuses data from a newer app. |
 | `projectJson.ts` | `parseProject`, `parseProjectJson`, `serializeProject`. `parseProject` (migrate, then validate) is the single gate for any project that did not come from our own code. |
 | `result.ts` | `Result<T>` type with `ok()` and `fail()`. Expected failures are values, not exceptions. |
 | `elementFactory.ts` | `createElement`, `nextElementName`. Builds new elements with per-type defaults, centred on the canvas and cascaded. Does **not** add them to a project. |
-| `projectOperations.ts` | `createEmptyProject`, `findElement`, `addElementToProject`, `updateElementInProject`, `removeElementFromProject`. Pure functions. Both add and update validate the element **as a whole** (the update checks the element it would produce), so no operation can create an invalid element. |
+| `ids.ts` | The id rules (alphabet, 48 and 128 character limits, `isValidId`) and `replacementId`, which invents a valid, unique, deterministic id for a legacy element id during migration. No dependencies, so the schema and the migration share one definition. |
+| `animationOperations.ts` | The pure operations on the animation: `addKeyframe`, `moveKeyframe`, `setKeyframeValue`, `setKeyframeEasing`, `deleteKeyframe`, `deleteTrack`, `toggleKeyframeAt`, `setDuration` (shortening needs `deleteKeyframesAfter`) and `applyElementEditAtTime` (auto-key), plus lookups. They check everything and verify the result against the same rules as the schema. They do not compute values between keyframes (the engine, a later checkpoint). |
+| `projectOperations.ts` | `createEmptyProject`, `findElement`, `addElementToProject`, `updateElementInProject`, `removeElementFromProject` (also deletes the element's tracks in the same step). Pure functions. Both add and update validate the element **as a whole** (the update checks the element it would produce), so no operation can create an invalid element. |
 | `domainBoundary.test.ts` | Architecture test. Fails if a domain file imports a non-allowed package or uses a browser global. |
 
 ### Why these pieces are separate
@@ -414,7 +416,11 @@ Three layers, because each catches different mistakes.
 |---|---|
 | `domain/schema.test.ts` | Valid and invalid values, limits, unknown keys rejected; name trimming, text and font-weight rules, duplicate ids. |
 | `domain/projectValidation.test.ts` | The cross-field rule functions (unique ids, text only where it belongs). |
-| `domain/migrations.test.ts` | The migration runner with fake registries: chains, missing steps, throwing steps, newer versions, input never modified. |
+| `domain/ids.test.ts` | The id rules (the alphabet, the edges of the length limits, every kind of refused character), the project id rule, Unicode names and text not being restricted, and `replacementId`. |
+| `domain/projectSize.test.ts` | The largest legal project: measured worst-case fixtures (ASCII and Unicode) and the computed upper bound with its facts checked, in characters and UTF-8 bytes, and the import limit to the character. |
+| `domain/animationSchema.test.ts` | Schema version 2: a valid animated project, and one test for every rule that refuses a broken one (references, duplicates, order, ranges, limits, scale, ids). |
+| `domain/animationOperations.test.ts` | Every animation operation: success, each failure, identity of untouched data, validity of every result, and the cascading delete. |
+| `domain/migrations.test.ts` | The migration runner with fake registries (chains, missing steps, throwing steps, newer versions, input never modified), and the real 1 to 2 migration against a real version 1 project kept as a fixture (`domain/fixtures/projectV1.motion.json`). |
 | `domain/projectJson.test.ts` | `parseProject` / `parseProjectJson` / `serializeProject`: accepted and refused data, error locations, round-trip. |
 | `domain/elementFactory.test.ts` | Defaults, naming, cascade placement. |
 | `domain/projectOperations.test.ts` | Add, update, remove, duplicate ids, immutability, whole-element validation. |
@@ -509,34 +515,37 @@ Known gaps: Moveable's drag handles are pointer-only (the properties panel is th
 
 | Decision | Why it helps later |
 |---|---|
-| Property names are the data model (`x`, `y`, `width`, `height`, `rotation`, `opacity`) | A keyframe track can name exactly the same properties a patch does. |
+| Property names are the data model (`x`, `y`, `width`, `height`, `rotation`, `opacity`, and `scale` since schema version 2) | A keyframe track names exactly the same properties a patch does. |
 | Time in milliseconds, scale `1` = original, transform order translate → rotate → scale | Fixed before any animation code exists, so stored values keep their meaning. This is also GSAP's order. |
 | Immutable project updates (Immer) with structural sharing | Cheap snapshots for undo; cheap change detection for rendering. |
 | Every change goes through one command → one `apply()` in the store | One place to add history, validation, logging or permission checks. |
 | `Result` with a one-sentence error; `unknown` inputs validated by Zod | Exactly what an AI tool needs to return when it sends a bad value. |
 | Domain code has no UI or browser dependency (tested) | Runs in a Node MCP server unchanged. |
 | Selection is UI state, outside the project | Saved files and history are not polluted by it. |
-| `schemaVersion` on the project | Migration path for the animation data. |
+| `schemaVersion` on the project | Migration path for the animation data (used: version 1 to 2). |
 | Rendering is a pure function of one element (`elementCss`) | The same renderer can draw an element at any moment in time. |
 
 ### Animation tracks and keyframes
 
-Data (project schema version 2, with a pure migration registered as `MIGRATIONS[1]` in `src/domain/migrations.ts`):
+**The data model is built (Phase 2, Checkpoint 1); the rest of this subsection is still a plan.** The shapes, rules and limits are in `docs/DATA_MODEL.md` (project schema version 2, with the pure migration `MIGRATIONS[1]` in `src/domain/migrations.ts`).
 
 ```ts
-interface Keyframe { timeMs: number; value: number; easing: string /* e.g. 'linear', 'ease-in' */ }
-interface Track    { id: string; elementId: string; property: 'x' | 'y' | 'width' | 'height' | 'rotation' | 'opacity'; keyframes: Keyframe[] }
-// MotionProject gains:  tracks: Track[];  durationMs: number
+interface Keyframe { id: string; time: number /* whole ms */; value: number; easing: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'hold' }
+interface AnimationTrack { id: string; elementId: string; property: 'x' | 'y' | 'rotation' | 'scale' | 'opacity'; keyframes: Keyframe[] }
+// MotionProject gains:  animation: { durationMs: number; tracks: AnimationTrack[] }
 ```
 
-- An element's stored values stay its **base** values. A track overrides one property over time.
-- A pure `valueAt(track, timeMs)` and `resolveElementAt(project, elementId, timeMs)` live in `src/domain` and are unit-tested without a browser, as Phase 1's operations are.
-- The canvas renders `elementCss(resolveElementAt(project, id, currentTimeMs))`. `elementCss` already takes a plain element, so the renderer does not change.
-- `currentTimeMs` and `isPlaying` belong in `editorStore` (temporary UI state), never in the project.
-- Editing while the playhead sits on an animated property becomes "set a keyframe". The **command** layer decides that (`updateElement` → `setKeyframe`), which is why UI code must keep calling commands rather than touching stores.
-- Validation reuses the same ranges (`LIMITS`) for keyframe values.
+Decisions behind it, and why:
 
-Still missing: the schema and operations above; a timeline UI; the selection overlay must read the *resolved* element (it currently reads the stored one); and per-element subscriptions (TD-12) so that updating many elements each frame stays cheap.
+- **Tracks point at elements by id**, never by name or position, because names are not unique (TD-10, TD-24) and positions change.
+- **An element's stored values stay its base values**; while a track animates a property, the track alone decides that property's value.
+- **An easing belongs to the segment that STARTS at its keyframe.** Easings never overshoot, so a value between two valid values is always valid.
+- **The schema is the gate for animation data too.** A file with a track for a missing element, keyframes out of order or a value out of range is refused, never repaired. The operations in `animationOperations.ts` produce only data the schema accepts (each result is re-checked), so a project that loads can always be edited and saved.
+- **Deleting an element deletes its tracks in the same step** (`removeElementFromProject`), so undo, which restores a snapshot of the whole project, brings both back together.
+- **Where a track disappears, its value is kept.** Deleting the last keyframe, or shortening the animation so a track loses all its keyframes, writes the value the property had into the element, so nothing visibly jumps.
+- **Ids are restricted** (`src/domain/ids.ts`): an element, track or keyframe id is 1 to 48 characters from `A-Z a-z 0-9 . _ : -`, and a project id is 1 to 128 characters of any kind (it is the storage key). Ids are written about 31 000 times in the largest project, so restricting them makes its size a computed bound (9.43 MB, under the 10 MB import limit; `projectSize.test.ts`) instead of whatever a file puts in an id. Version 1 accepted any id, so the 1 to 2 migration replaces element ids that are no longer valid, deterministically (nothing references element ids in version 1).
+
+Still to come (not built): a pure engine that works out values between keyframes (`evaluateTrack`, `evaluateFrame`), the canvas rendering `elementCss(evaluated element)`, `currentTimeMs` and `isPlaying` in a temporary store (never in the project), a timeline UI, editing at the playhead (the **command** layer will decide that an edit of an animated property becomes a keyframe, which is why UI code must keep calling commands), a selection overlay that reads the *evaluated* element (it reads the stored one now), and per-element subscriptions (TD-12) so that updating many elements each frame stays cheap.
 
 ### Playback
 
