@@ -175,7 +175,7 @@ A refused id reports which rule it broke: `An id must not be empty`, `An id must
 | `keyframe.value` | number | Within the range of the property it animates: `x`, `y` −10 000 – 10 000; `rotation` −3 600 – 3 600; `scale` 0.01 – 100; `opacity` 0 – 1. The same ranges as the element fields. |
 | `keyframe.easing` | `'linear' \| 'easeIn' \| 'easeOut' \| 'easeInOut' \| 'hold'` | Only the name is stored. See below. |
 
-**Easing direction.** A keyframe's `easing` describes how the value travels **from that keyframe to the next one**. In the example, the rectangle's first keyframe (`easeOut`) shapes the whole slide from 380 to 600; the last keyframe of a track has no next keyframe, so its easing is stored but not used. `linear` is constant speed, `easeIn` starts slowly and speeds up, `easeOut` starts quickly and slows down, `easeInOut` is slow at both ends, and `hold` keeps the keyframe's value until the next keyframe and then jumps. None of them overshoots, so a value between two keyframes never leaves the range of the two. (Working out the values is the animation engine's job, a later checkpoint; the data model only stores the names.)
+**Easing direction.** A keyframe's `easing` describes how the value travels **from that keyframe to the next one**. In the example, the rectangle's first keyframe (`easeOut`) shapes the whole slide from 380 to 600; the last keyframe of a track has no next keyframe, so its easing is stored but not used. `linear` is constant speed, `easeIn` starts slowly and speeds up, `easeOut` starts quickly and slows down, `easeInOut` is slow at both ends, and `hold` keeps the keyframe's value until the next keyframe and then jumps. None of them overshoots, so a value between two keyframes never leaves the range of the two. (The calculation is described under "Evaluating the animation" below; the data model only stores the names.)
 
 **A track replaces the base value.** The element's own `x`, `y`, `rotation`, `scale` or `opacity` is its **base value**. While a track animates that property, the track alone decides the value at every time, and the base value is not used for drawing. Before a track's first keyframe the value is the first keyframe's value, and after the last keyframe it is the last one's (held).
 
@@ -350,11 +350,79 @@ The functions in `src/domain/animationOperations.ts` are the only way the editor
 
 The last row is a real, deliberate change to the look of the animation, which is why shortening asks for confirmation. The confirmation the UI shows (Checkpoint 4) should say that keyframes will be deleted and that motion running past the new end will stop at the last remaining keyframe. A keyframe is never added at the new end automatically (that would need the interpolated value, which is the engine's job).
 
-A regression test (`animationOperations.test.ts`, "setDuration keeps what the user sees") checks the first three cases at many points in time with a test-local reference for these semantics, and states the fourth. When the engine exists (Checkpoint 2) the reference can be replaced by the real evaluator.
+A regression test (`animationOperations.test.ts`, "setDuration keeps what the user sees") checks the first three cases at many points in time with the real engine (`evaluateElementAtTime`), and states the fourth.
 
-None of these works out a value between keyframes; that needs the engine. Where an operation needs "the value at the playhead", the caller supplies it.
+None of these works out a value between keyframes; that is the engine (next section). Where an operation needs "the value at the playhead", the caller supplies it (`evaluateElementAtTime` gives it).
 
-## 8. What is deliberately not in the data model
+## 8. Evaluating the animation (the engine)
+
+Pure functions in `src/domain/easing.ts`, `interpolation.ts` and `frame.ts` turn the stored keyframes into values. They read the project and never change it, know nothing about time passing, React, stores or the browser, and give the same answer for the same arguments. *When* to evaluate (playback, scrubbing) is a later checkpoint; the engine is only asked "what is the value at this time?".
+
+### The easing formulas
+
+Each easing maps straight-line **progress** `t` (0 at the earlier keyframe, 1 at the later one) to **eased progress**. The value is then `earlier × (1 − eased) + later × eased`.
+
+| Name | Eased progress | In words |
+|---|---|---|
+| `linear` | `t` | constant speed |
+| `easeIn` | `t³` | starts slowly, speeds up |
+| `easeOut` | `1 − (1 − t)³` | starts quickly, slows down |
+| `easeInOut` | `4t³` if `t < 0.5`, otherwise `1 − (2 − 2t)³ / 2` | slow at both ends, fastest in the middle |
+| `hold` | `0` if `t < 1`, `1` at `t = 1` | keeps the earlier value, then jumps at the next keyframe |
+
+Guarantees (each is tested): every easing is exactly 0 at `t = 0` and exactly 1 at `t = 1` (`hold` is 0 for every `t` below 1); none ever decreases; none leaves 0 to 1, so **nothing overshoots** and an interpolated value always stays between its two keyframe values; `easeOut(t) = 1 − easeIn(1 − t)`; `easeInOut` is symmetric about the middle; and for any input, even `NaN` or `Infinity`, the result is a finite number (below 0 counts as 0, above 1 as 1, `NaN` as 0).
+
+### Evaluating one track
+
+The value of a track at time `time` (any number, fractions allowed):
+
+1. **Before the first keyframe** (`time` at or below it, or `NaN`): the first keyframe's value, **held**. Nothing is extrapolated backwards.
+2. **At or after the last keyframe:** the last keyframe's value, held.
+3. **Exactly at a keyframe:** that keyframe's stored value, untouched (no arithmetic, so no rounding).
+4. **Between two keyframes `a` and `b`:** `progress = (time − a.time) / (b.time − a.time)`, `eased = easing of a (progress)`, `value = a.value × (1 − eased) + b.value × eased`, then limited to the range between `a.value` and `b.value`.
+5. A **single-keyframe** track has that one value at every time.
+
+*The segment is found by binary search* (about log₂ of the keyframe count steps: 10 for a 1 000-keyframe track), not by scanning.
+
+*Worked example.* The `x` track of the example above has keyframes `0 ms: 100 (easeOut)`, `1000 ms: 300 (linear)`, `2000 ms: 200 (linear)`.
+
+| Time | Which rule | Calculation | Value |
+|---|---|---|---|
+| −50 ms | before the first keyframe | held | **100** |
+| 0 ms | exactly a keyframe | stored value | **100** |
+| 500 ms | segment 0 to 1000, easing of the keyframe at 0 (`easeOut`) | progress = 500 / 1000 = 0.5; easeOut(0.5) = 1 − 0.5³ = 0.875; value = 100 × 0.125 + 300 × 0.875 = 12.5 + 262.5 | **275** |
+| 1000 ms | exactly a keyframe | stored value | **300** |
+| 1500 ms | segment 1000 to 2000, `linear` | progress 0.5; value = 300 × 0.5 + 200 × 0.5 | **250** |
+| 2500 ms | after the last keyframe | held | **200** |
+
+At 500 ms a `linear` first segment would give 200. `easeOut` has already covered 87.5 % of the distance by the half-way time, so the element is at 275.
+
+*Properties of the evaluation.*
+- **The easing of the earlier keyframe shapes each segment** (outgoing semantics). The last keyframe's easing is stored but never used.
+- **`hold` never jumps early.** The earlier value is kept for every time below the next keyframe, even a hair below it, and the new value appears exactly at the keyframe's time.
+- **Rotation is never wrapped.** A track from 0 to 720 turns the element twice: the value passes 360 and goes on.
+- **Fractional times** work (playback asks for 16.67 ms steps); the stored keyframe times stay whole milliseconds.
+- **Numerically stable.** The blend is written `a(1 − e) + b·e`, so it is exactly `a` and exactly `b` at the ends, and the result is clamped between the two keyframe values, so it can never fall outside the property's legal range even by one rounding error. Equal keyframe values give exactly that value at every time.
+
+*The input contract.* The evaluator trusts its input so that it can run every frame: the track must have **at least one keyframe, in strictly ascending time order, with finite values and a known easing, and whole-millisecond times**. That is exactly what the schema guarantees, so any track from a parsed or operated-on project qualifies. It does not validate, sort, copy or change the track; results for a track that breaks the contract are unspecified.
+
+### Evaluating an element and a frame
+
+- `evaluateElement(element, tracksOfThatElement, time)` returns the element with its **animated** properties replaced by their values at `time`. A property with a track takes its value from the track alone (the stored value is ignored for it); a property without one keeps the stored value; width, height, id, name, text and style are never animated.
+- `evaluateFrame(project, time)` does that for every element and returns a map from element id to evaluated element, **in the project's element order**.
+- `evaluateElementAtTime(project, id, time)` does it for one element (for example to get "the value at the playhead").
+- **Object identity.** An element with no tracks is returned as the **very same object**; so is an animated element whose values happen to equal its stored ones; otherwise a new element is made with only the changed numbers replaced, sharing `style` and everything else with the original. Nothing is changed in place. This is what lets a UI skip work for elements that did not change.
+- **The index.** `tracksByElement(project)` groups the tracks by element once and remembers it, keyed by the project's `tracks` array: the same array (the animation is unchanged, only an element's stored value or the duration changed) gives the same index object, and a changed track gives a new one.
+
+### The engine is the specification for export
+
+A future CSS or GSAP export must reproduce the engine's easing mathematics ACCURATELY: the exported animation has to give the same values at the same times as the editor's own preview, so the formulas in `src/domain/easing.ts` (linear `t`, easeIn `t³`, easeOut `1 − (1 − t)³`, easeInOut `4t³` / `1 − (2 − 2t)³ / 2`, and hold as a step that stays at the earlier value until the next keyframe), the outgoing-keyframe semantics, held values before the first and after the last keyframe, and unwrapped rotation are the specification. Mapping them to a built-in named ease (a CSS `ease-in`, a GSAP `power2.in`) is NOT enough unless it is proved to match: export them as explicit cubic-bezier curves or generated keyframes, and test the exported values against `evaluateTrack` at many times.
+
+### Cost
+
+The engine's cost is measured on its own by `npm run perf:engine` (method in the script's header; figures in ARCHITECTURE section 10). In short, on the development machine: about 10 to 80 ns for one track, 0.4 to 0.5 ms for a frame of the legal maximum (1 000 elements, 5 000 tracks, 20 000 keyframes), and about 1.2 to 1.5 ms for a stress frame with five times that many keyframes.
+
+## 9. What is deliberately not in the data model
 
 - **Selection and undo history.** Which element is selected, and the undo and redo stacks, are temporary editor state. They are never saved or exported, so a reload starts with nothing selected and nothing to undo.
 - **Zoom, scroll position, panel sizes.** Same reason.

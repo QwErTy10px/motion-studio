@@ -51,8 +51,8 @@
  *   EARLIER keyframe: a keyframe's `easing` describes how the value travels FROM that keyframe
  *   TO the next one. (This is how most animation tools do it.) The last keyframe's easing is
  *   stored but has no next keyframe, so it is not used. Easings never overshoot, so a value
- *   between two valid values is always valid. The calculation itself arrives in a later
- *   checkpoint; the data model only stores the names.
+ *   between two valid values is always valid. The calculation is in easing.ts, interpolation.ts and
+ *   frame.ts; the data model only stores the names.
  *
  *   While a property has a track, the track decides its value at every time and the element's
  *   own stored value for that property (the "base value") is not used for drawing.

@@ -7,7 +7,7 @@
  *     checked with the schemas in `schema.ts`, so these operations cannot create invalid data,
  *   - parts that do not change keep their object identity (Immer), which lets the UI skip them.
  *
- * What is NOT here: working out a value BETWEEN keyframes. That is the engine (the next checkpoint).
+ * What is NOT here: working out a value BETWEEN keyframes. That is the engine (easing.ts, interpolation.ts, frame.ts).
  * So an operation that needs "the value at the playhead" does not compute it; the caller passes it in.
  *
  * Rules these operations keep (the schema refuses a file that breaks them, see schema.ts):

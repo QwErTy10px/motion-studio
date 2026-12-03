@@ -47,13 +47,13 @@ Rather than functioning as a conventional animation editor or a simple AI wrappe
 
 ## Development Status
 
-**Status: Phase 1 (editor foundation) and Phase 1.5 (editor infrastructure) are complete. Phase 2, the animation engine, is being built one checkpoint at a time: Checkpoint 1 (the animation data model, schema version 2) is complete and approved. There is no engine, playback or timeline yet.**
+**Status: Phase 1 (editor foundation) and Phase 1.5 (editor infrastructure) are complete. Phase 2, the animation engine, is being built one checkpoint at a time: Checkpoint 1 (the animation data model, schema version 2) is complete and approved, and Checkpoint 2 (the animation engine: easing, interpolation and frame evaluation) is complete and approved. There is no playback or timeline yet.**
 
 **What works today:** a 960 × 540 canvas with text, rectangle, circle and button elements that can be placed, moved, resized and rotated; layers and properties panels with validated fields (position, size, rotation, opacity, scale, name, text, colours, font size and weight, border radius); undo and redo; automatic saving in the browser (IndexedDB) with recovery after a reload and protection against two tabs overwriting each other; several projects with a Projects dialog (create, open, rename, duplicate, delete); and JSON export and import as a backup. Everything above is covered by unit tests and real-browser tests.
 
-**Built in Phase 2 so far:** the animation data (project animation with tracks and keyframes, validated and saved, with a `scale` property on every element); projects saved by the earlier version open and upgrade automatically. Nothing can be animated in the editor yet.
+**Built in Phase 2 so far:** the animation data (project animation with tracks and keyframes, validated and saved, with a `scale` property on every element); projects saved by the earlier version open and upgrade automatically. The engine that works out an element's values at any time from its keyframes exists as pure, tested code; nothing can be animated in the editor yet.
 
-**Planned, not built yet:** the animation engine, timeline and playback, and editing keyframes; CSS and GSAP export; AI generation, MCP and RAG; a backend and accounts. The Preview and Export buttons and the timeline are placeholders.
+**Planned, not built yet:** playback and the timeline, drawing animated elements, and editing keyframes; CSS and GSAP export; AI generation, MCP and RAG; a backend and accounts. The Preview and Export buttons and the timeline are placeholders.
 
 See `docs/ARCHITECTURE.md` for how it works, `docs/PRODUCT_SPEC.md` for the requirements and `docs/ROADMAP.md` for limitations and technical debt.
 

@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "verify:browser": "node scripts/browser-verify/run.mjs",
     "perf:browser": "node scripts/browser-verify/perf-report.mjs",
+    "perf:engine": "node scripts/bench-engine.mjs",
+    "mutation:engine": "node scripts/mutation-check-engine.mjs",
     "analyze:bundle": "node scripts/analyze-bundle.mjs",
     "verify:clean-install": "node scripts/verify-clean-install.mjs",
     "screenshots": "node scripts/browser-verify/run.mjs screenshots"

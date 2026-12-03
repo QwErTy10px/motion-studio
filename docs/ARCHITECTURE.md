@@ -2,7 +2,7 @@
 
 Written for: a developer (or the project owner, who is learning) who needs to understand how the code fits together.
 
-Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave), Checkpoint 5 (several projects, and JSON import and export) and Checkpoint 6 (accessibility review, final verification). Phase 1 and Phase 1.5 are complete. Phase 2 (animation) is under way: **Checkpoint 1, the animation data model (schema version 2, the migration from version 1 and the pure operations on tracks and keyframes), is built and approved**. The engine, playback and timeline are not: everything about them in this document is a plan, not code.
+Status: describes the **current** code: the Phase 1 editor, plus Phase 1.5 Checkpoint 1 (stores and commands created per session, stricter validation, a migration framework) Checkpoint 2 (undo/redo with gesture transactions) Checkpoint 3 (editing names, text and style) Checkpoint 4 (saving in the browser's IndexedDB with autosave), Checkpoint 5 (several projects, and JSON import and export) and Checkpoint 6 (accessibility review, final verification). Phase 1 and Phase 1.5 are complete. Phase 2 (animation) is under way: **Checkpoint 1, the animation data model (schema version 2, the migration from version 1 and the pure operations on tracks and keyframes), is built and approved**. **Checkpoint 2, the animation engine (easing, track interpolation and element and frame evaluation, as pure functions), is built and approved.** Playback and the timeline are not: everything about them in this document is a plan, not code.
 
 ## 1. Layers at a glance
 
@@ -37,6 +37,9 @@ A fourth layer, `src/persistence/`, saves projects to the browser's IndexedDB (C
 | `result.ts` | `Result<T>` type with `ok()` and `fail()`. Expected failures are values, not exceptions. |
 | `elementFactory.ts` | `createElement`, `nextElementName`. Builds new elements with per-type defaults, centred on the canvas and cascaded. Does **not** add them to a project. |
 | `ids.ts` | The id rules (alphabet, 48 and 128 character limits, `isValidId`) and `replacementId`, which invents a valid, unique, deterministic id for a legacy element id during migration. No dependencies, so the schema and the migration share one definition. |
+| `easing.ts` | The five easing functions (`EASINGS`: linear, easeIn, easeOut, easeInOut, hold): cubic polynomials from straight-line progress to eased progress, exact at 0 and 1, never decreasing, never outside 0 to 1, finite for any input. |
+| `interpolation.ts` | `evaluateTrack(track, time)`: the value of one track at a time (binary search for the segment, held before the first and after the last keyframe, exact at keyframes, the earlier keyframe's easing, unwrapped rotation) and `findSegmentStart`. Trusts a validated track and does no validation, sorting or copying. |
+| `frame.ts` | `evaluateElement`, `evaluateFrame`, `evaluateElementAtTime` and `tracksByElement` (the per-element track index, cached in a `WeakMap` by the project's `tracks` array). Unanimated elements come back as the same objects. |
 | `animationOperations.ts` | The pure operations on the animation: `addKeyframe`, `moveKeyframe`, `setKeyframeValue`, `setKeyframeEasing`, `deleteKeyframe`, `deleteTrack`, `toggleKeyframeAt`, `setDuration` (shortening needs `deleteKeyframesAfter`) and `applyElementEditAtTime` (auto-key), plus lookups. They check everything and verify the result against the same rules as the schema. They do not compute values between keyframes (the engine, a later checkpoint). |
 | `projectOperations.ts` | `createEmptyProject`, `findElement`, `addElementToProject`, `updateElementInProject`, `removeElementFromProject` (also deletes the element's tracks in the same step). Pure functions. Both add and update validate the element **as a whole** (the update checks the element it would produce), so no operation can create an invalid element. |
 | `domainBoundary.test.ts` | Architecture test. Fails if a domain file imports a non-allowed package or uses a browser global. |
@@ -418,6 +421,9 @@ Three layers, because each catches different mistakes.
 | `domain/projectValidation.test.ts` | The cross-field rule functions (unique ids, text only where it belongs). |
 | `domain/ids.test.ts` | The id rules (the alphabet, the edges of the length limits, every kind of refused character), the project id rule, Unicode names and text not being restricted, and `replacementId`. |
 | `domain/projectSize.test.ts` | The largest legal project: measured worst-case fixtures (ASCII and Unicode) and the computed upper bound with its facts checked, in characters and UTF-8 bytes, and the import limit to the character. |
+| `domain/easing.test.ts` | Every easing against hand-calculated values, ends, order, range, symmetry, out-of-range and NaN input. |
+| `domain/interpolation.test.ts` | Track evaluation: the worked example, keyframe times, before and after, single keyframes, hold, fractional times, negative values, rotation beyond one turn, every property's limits, numerical stability over 200 000 random cases, 1 000-keyframe tracks, immutability and determinism. |
+| `domain/frame.test.ts` | Element and frame evaluation: identity, base values, several properties and elements, the index and its cache, immutability, 1 000-element and legal-maximum projects. |
 | `domain/animationSchema.test.ts` | Schema version 2: a valid animated project, and one test for every rule that refuses a broken one (references, duplicates, order, ranges, limits, scale, ids). |
 | `domain/animationOperations.test.ts` | Every animation operation: success, each failure, identity of untouched data, validity of every result, and the cascading delete. |
 | `domain/migrations.test.ts` | The migration runner with fake registries (chains, missing steps, throwing steps, newer versions, input never modified), and the real 1 to 2 migration against a real version 1 project kept as a fixture (`domain/fixtures/projectV1.motion.json`). |
@@ -545,7 +551,7 @@ Decisions behind it, and why:
 - **Where a track disappears, its value is kept.** Deleting the last keyframe, or shortening the animation so a track loses all its keyframes, writes the value the property had into the element, so nothing visibly jumps.
 - **Ids are restricted** (`src/domain/ids.ts`): an element, track or keyframe id is 1 to 48 characters from `A-Z a-z 0-9 . _ : -`, and a project id is 1 to 128 characters of any kind (it is the storage key). Ids are written about 31 000 times in the largest project, so restricting them makes its size a computed bound (9.43 MB, under the 10 MB import limit; `projectSize.test.ts`) instead of whatever a file puts in an id. Version 1 accepted any id, so the 1 to 2 migration replaces element ids that are no longer valid, deterministically (nothing references element ids in version 1).
 
-Still to come (not built): a pure engine that works out values between keyframes (`evaluateTrack`, `evaluateFrame`), the canvas rendering `elementCss(evaluated element)`, `currentTimeMs` and `isPlaying` in a temporary store (never in the project), a timeline UI, editing at the playhead (the **command** layer will decide that an edit of an animated property becomes a keyframe, which is why UI code must keep calling commands), a selection overlay that reads the *evaluated* element (it reads the stored one now), and per-element subscriptions (TD-12) so that updating many elements each frame stays cheap.
+Built in Checkpoint 2: the pure engine that works out values between keyframes (`evaluateTrack`, `evaluateElement`, `evaluateFrame`; see DATA_MODEL section 8). Still to come (not built): the canvas rendering `elementCss(evaluated element)`, `currentTimeMs` and `isPlaying` in a temporary store (never in the project), a timeline UI, editing at the playhead (the **command** layer will decide that an edit of an animated property becomes a keyframe, which is why UI code must keep calling commands), a selection overlay that reads the *evaluated* element (it reads the stored one now), and per-element subscriptions (TD-12) so that updating many elements each frame stays cheap.
 
 ### Playback
 
@@ -605,6 +611,28 @@ Remaining cost and limits:
 - `StrictMode` doubles renders in the development server, so development timings look worse than production. Measure production.
 - Layout and style recalculation is about 0.4 to 0.6 ms per move and does not depend on element count.
 - Gestures update the store on every move; a history transaction makes the whole gesture one undo step without batching the writes (TD-1, resolved).
+
+### Engine cost (Phase 2 Checkpoint 2)
+
+Measured by `npm run perf:engine`, which bundles the real engine source and times it in Node with no rendering (so it is the engine's share only: a playback frame also pays React and the browser, measured in Checkpoints 3 and 6). **Method:** test projects built as plain data; 2 000 fixed pseudo-random times spread from before the start to after the end of the animation; 200 untimed warm-up evaluations; 40 timed rounds, each a batch of evaluations timed with `performance.now()`; the median, best and 95th-percentile round are reported, and a checksum keeps the work from being optimised away. Four runs on one development laptop (Node 24); the ranges below are the medians of those runs. Compare runs on one machine, not figures between machines.
+
+| Scenario | Median | 95th percentile |
+|---|---|---|
+| `evaluateTrack`, 2 keyframes | 9 to 16 ns | about 45 to 80 ns |
+| `evaluateTrack`, 20 keyframes | 35 to 38 ns | about 95 to 105 ns |
+| `evaluateTrack`, 1 000 keyframes | 76 ns | 90 to 110 ns |
+| `evaluateElement`, 5 tracks of 20 keyframes | 258 to 280 ns | 280 to 313 ns |
+| Frame: 24 elements, all animated (5 tracks of 4 keyframes) | 0.009 to 0.011 ms | 0.012 to 0.020 ms |
+| Frame: 100 elements, all animated | 0.047 to 0.058 ms | 0.065 to 0.133 ms |
+| Frame: 300 elements, all animated (the Checkpoint 3 playback scenario) | 0.132 to 0.163 ms | 0.144 to 0.201 ms |
+| Frame: 1 000 elements, 100 animated | 0.062 to 0.072 ms | 0.075 to 0.095 ms |
+| Frame: 1 000 elements, none animated | 0.027 to 0.028 ms | 0.032 to 0.041 ms |
+| **Frame: 1 000 elements, all animated: the legal maximum (20 000 keyframes)** | **0.413 to 0.473 ms** | 0.443 to 0.504 ms |
+| Frame, STRESS: 1 000 elements, 5 tracks of 20 keyframes (100 000 keyframes, 5 times the legal maximum) | 1.227 to 1.462 ms | 1.474 to 1.992 ms |
+| `tracksByElement`, build the index (5 000 tracks, once per change to the tracks) | 0.165 to 0.193 ms | 0.585 to 0.766 ms |
+| `tracksByElement`, cache hit (every frame) | 15 to 23 ns | 22 to 34 ns |
+
+**Reading it.** A frame at 60 Hz is 16.7 ms. The engine takes under 0.5 ms for the largest project the schema allows, and about 1.5 ms (95th percentile 2.0 ms) when pushed to five times that, so the approved target (at most 2 ms for 1 000 elements with 5 tracks of 20 keyframes) is met at the median with a small margin at the 95th percentile. The cost grows with the number of tracks, hardly at all with the number of keyframes (binary search: 1 000 keyframes cost about twice what 2 do), and an unanimated element costs almost nothing (the same object comes back). The approved plan's target scenario (1 000 x 5 x 20 keyframes) is 100 000 keyframes, which is above the schema's limit of 20 000 (set in Checkpoint 1), so it is reported as a stress case; the legal maximum is the realistic bound. The frame function also allocates a map and a copy of each animated element per call; Checkpoint 3's per-element rendering avoids that for elements that did not change (ROADMAP TD-38).
 
 ## 11. Bundle size
 

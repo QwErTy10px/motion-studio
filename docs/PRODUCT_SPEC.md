@@ -230,9 +230,9 @@ Phase 1 is accepted when all of these hold (they are what `npm run typecheck`, `
 
 Phase 1.5 is accepted when, in addition to the Phase 1 list, undo and redo, element editing, saving and recovery, several projects with JSON files, and the accessibility requirements above each have a passing check, the documentation describes the code as it is, and the debt is triaged (ROADMAP §4, "Triage at the end of Phase 1.5"). **Implemented:** everything in sections 3 and 4. **Planned, not built:** the animation engine, keyframes, a working timeline, playback, CSS and GSAP export, AI and MCP, and any server (see "Out of scope" in section 3).
 
-## 6b. Animation data (Phase 2, Checkpoint 1)
+## 6b. Animation (Phase 2, Checkpoints 1 and 2)
 
-Only the data exists so far: nothing can be animated in the editor yet (the engine, playback, timeline and keyframe editing are later checkpoints). Verification codes: U = unit test, B = browser check.
+The data (Checkpoint 1) and the engine that works out values from it (Checkpoint 2) exist; nothing can be animated in the editor yet (playback, the timeline and keyframe editing are later checkpoints). Verification codes: U = unit test, B = browser check.
 
 | ID | Requirement | Verified |
 |---|---|---|
@@ -245,6 +245,10 @@ Only the data exists so far: nothing can be animated in the editor yet (the engi
 | ANIM-7 | The largest legal project (1 000 elements at every limit with a track for every property and 20 000 keyframes) exports, imports and saves, and is within the 10 MB import limit. Measured: 9.36 MB (ASCII worst case, in UTF-8 bytes) and 7.07 MB (Unicode worst case); computed upper bound for any legal project 9.43 MB. A file of exactly 10 000 000 bytes is read and one byte more is refused. | U `projectSize`, `projectTransfer`; B `projects` |
 | ANIM-8 | An element, track or keyframe id (and a track's element reference) is 1 to 48 characters from `A-Z a-z 0-9 . _ : -`; a project id is 1 to 128 characters of any kind. Layer names, project names and text stay free Unicode. A refused id says which rule it broke. | U `ids`, `animationSchema` |
 | ANIM-9 | A version 1 project whose element ids version 2 refuses (too long, or with other characters) opens with replaced ids: deterministic, unique, every already valid id kept exactly, nothing else changed, the input never modified. Nothing refers to element ids in version 1, so no reference breaks. A stored record is rewritten only by the next save. A legacy project id longer than 128 characters cannot be opened, and that record is never changed or deleted (ROADMAP L-31). | U `migrations`, `repository`, `projectManagement`; B `persistence` |
+| ANIM-10 | The five easings are pure cubic curves of straight-line progress: linear `t`, easeIn `t³`, easeOut `1 − (1 − t)³`, easeInOut (`4t³` below half, `1 − (2 − 2t)³ / 2` above) and hold (0 until the next keyframe). Each is exactly 0 at the start and 1 at the end, never decreases, never leaves 0 to 1 (no overshoot) and is finite for any input. | U `easing` |
+| ANIM-11 | A track's value at a time is: the first keyframe's value before the first keyframe, the last keyframe's value after the last, the exact stored value at a keyframe, and between two keyframes a blend shaped by the EARLIER keyframe's easing. A single keyframe is a constant. Times may be fractional while keyframe times stay whole milliseconds. Hold keeps the earlier value until the next keyframe's time. Rotation is never wrapped (0 to 720 is two turns). A value between keyframes never leaves the range of the two keyframe values. | U `interpolation` |
+| ANIM-12 | Evaluating an element replaces only its animated properties (x, y, rotation, scale, opacity) with the track values; a property without a track, and everything not animatable, is the element's own. An element with no tracks is returned as the same object. Evaluating a frame covers every element in the project's order. Nothing is ever modified, and the same arguments always give the same result. | U `frame` |
+| ANIM-13 | Shortening the duration so a track loses all its keyframes keeps the value the user sees at every moment of the remaining timeline (checked with the real engine); a track that keeps some keyframes is unchanged up to its last kept keyframe and holds that value after it. | U `animationOperations` |
 
 ## 7. Open product questions for Phase 2
 

@@ -21,6 +21,7 @@ import {
   toggleKeyframeAt,
   DEFAULT_EASING,
 } from './animationOperations'
+import { evaluateElementAtTime } from './frame'
 import { parseProject } from './projectJson'
 import { removeElementFromProject, updateElementInProject } from './projectOperations'
 import { LIMITS } from './schema'
@@ -480,24 +481,12 @@ describe('setDuration', () => {
 
 describe('setDuration keeps what the user sees (regression)', () => {
   /**
-   * A test-local reference for the approved semantics, so this test can say what "the value does not change"
-   * means before the real engine exists (Checkpoint 2): a property WITHOUT a track shows the element's own
-   * stored value; a property WITH a track shows the first keyframe's value before the first keyframe, the last
-   * keyframe's value after the last one, and a straight line between two keyframes (these tests use linear
-   * easing only). Checkpoint 2 can swap this for the real `evaluateTrack`.
+   * The value the user sees: the real engine (Checkpoint 2) evaluated at `time`. Before the engine existed this test
+   * used a small reference evaluator written inside it; now it checks the REAL semantics (hold before the first
+   * keyframe, hold after the last, the earlier keyframe's easing between) instead of a copy of them.
    */
   function valueAt(project: MotionProject, elementId: string, property: AnimatableProperty, time: number): number {
-    const track = findTrack(project, elementId, property)
-    if (!track) return project.elements.find((element) => element.id === elementId)![property]
-    const keyframes = track.keyframes
-    const first = keyframes[0]!
-    const last = keyframes[keyframes.length - 1]!
-    if (time <= first.time) return first.value
-    if (time >= last.time) return last.value
-    const after = keyframes.findIndex((keyframe) => keyframe.time >= time)
-    const a = keyframes[after - 1]!
-    const b = keyframes[after]!
-    return a.value + ((b.value - a.value) * (time - a.time)) / (b.time - a.time)
+    return evaluateElementAtTime(project, elementId, time)![property]
   }
 
   const properties: AnimatableProperty[] = ['x', 'y', 'rotation', 'scale', 'opacity']
